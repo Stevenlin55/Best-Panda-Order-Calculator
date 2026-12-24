@@ -422,6 +422,8 @@
   font-weight: 750;
 }
 
+.price-editor-input .sr-only { position: absolute; top: auto; left: auto; }
+
 .price-editor-input input {
   width: 100%;
   height: 64px;
@@ -605,6 +607,35 @@
   .price-editor-sheet {
     max-height: 100dvh;
   }
+}
+
+@media (max-width: 880px) {
+  .price-admin-header-inner { min-height: 60px; }
+  .price-admin-brand img { width: 36px; height: 36px; }
+  .back-to-orders { font-size: 0.85rem; }
+  .price-admin-intro { padding: 16px 1px 7px; }
+  .price-admin-intro h1 { display: none; }
+  .price-admin-intro > p:last-child { margin-top: 0; font-size: 0.87rem; line-height: 1.4; }
+  .price-admin-controls { top: calc(60px + env(safe-area-inset-top)); }
+  .price-admin-search > button { width: 44px; height: 44px; top: 4px; right: 4px; }
+  .price-admin-search input::-webkit-search-cancel-button { display: none; }
+  .price-result-count { font-size: 0.82rem; color: #56665b; }
+  .price-row { min-height: 79px; gap: 12px; }
+  .price-row-copy small { font-size: 0.72rem; letter-spacing: 0; text-transform: none; }
+  .price-row-copy strong { font-size: 1rem; overflow-wrap: anywhere; }
+  .price-row-value strong { font-size: 1.2rem; }
+  .price-row-value small { font-size: 0.8rem; }
+  .price-editor-sheet { top: max(8px, env(safe-area-inset-top)); bottom: auto; max-height: calc(100dvh - 16px); overflow-y: auto; border-radius: 18px; width: calc(100% - 20px); padding: 14px 18px 20px; }
+  .price-editor-handle { display: none; }
+  .price-editor-heading small { font-size: 0.75rem; }
+  .current-price-label { font-size: 0.9rem; }
+  .current-price-label strong { font-size: 1.05rem; }
+  .save-price-button { font-size: 1rem; background: #185337; }
+  .save-price-button:disabled { background: #dfe5e0; color: #56665b; cursor: default; }
+  .price-confirmation p, .keep-editing-button, .confirm-price-button { font-size: 0.9rem; }
+  .price-save-toast span { font-size: 0.85rem; }
+  .price-save-toast span strong { font-size: 0.75rem; }
+  .price-save-toast button { font-size: 0.9rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

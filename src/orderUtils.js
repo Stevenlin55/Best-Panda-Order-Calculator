@@ -14,16 +14,15 @@ export function formatCurrency(value) {
 }
 
 export function calculateTotals(items, taxRate = TAX_RATE) {
-  const subtotal = items.reduce(
-    (sum, item) => sum + parsePrice(item.price) * Number(item.quantity || 0),
+  const subtotalCents = items.reduce(
+    (sum, item) => sum + Math.round(parsePrice(item.price) * 100) * Number(item.quantity || 0),
     0
   );
-  const roundedSubtotal = Math.round(subtotal * 100) / 100;
-  const tax = Math.round(roundedSubtotal * taxRate * 100) / 100;
+  const taxCents = Math.round(subtotalCents * taxRate);
   return {
-    subtotal: roundedSubtotal,
-    tax,
-    total: Math.round((roundedSubtotal + tax) * 100) / 100,
+    subtotal: subtotalCents / 100,
+    tax: taxCents / 100,
+    total: (subtotalCents + taxCents) / 100,
   };
 }
 
