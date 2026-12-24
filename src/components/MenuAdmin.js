@@ -4,6 +4,7 @@ import logo from "./panda.png";
 import CategoryPicker from "./CategoryPicker";
 import { CATEGORY_NAMES, matchesMenuSearch, menuNumber } from "../menuConfig";
 import { formatCurrency, parsePrice } from "../orderUtils";
+import { getTeamLink } from "../sharedOrders";
 import "../admin.css";
 
 function firestorePrice(value) {
@@ -11,6 +12,8 @@ function firestorePrice(value) {
 }
 
 export default function MenuAdmin() {
+  const { deskId } = getTeamLink(window.location.hash);
+  const orderDeskUrl = deskId ? `/#team=${deskId}` : "/";
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -186,14 +189,14 @@ export default function MenuAdmin() {
     <div className="price-admin-app">
       <header className="price-admin-header">
         <div className="price-admin-header-inner">
-          <a href="/" className="price-admin-brand" aria-label="Back to Order Desk">
+          <a href={orderDeskUrl} className="price-admin-brand" aria-label="Back to Order Desk">
             <img src={logo} alt="" width="42" height="42" />
             <span>
               <strong>Menu prices</strong>
               <small>Best Panda</small>
             </span>
           </a>
-          <a href="/" className="back-to-orders">Order Desk</a>
+          <a href={orderDeskUrl} className="back-to-orders">Order Desk</a>
         </div>
       </header>
 
