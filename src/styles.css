@@ -1358,6 +1358,11 @@ input:focus-visible {
 .history-header h1 { margin: 0 0 4px; font: 750 1.5rem Georgia, serif; }
 .history-header p { margin: 0; color: #c7d8cc; font-size: .8rem; }
 .history-header button { min-height: 44px; padding: 0 14px; border: 1px solid #647c6d; border-radius: 10px; background: #214a33; color: #fff; font-weight: 750; }
+.history-header { gap: 8px; }
+.history-header > div { flex: 1; }
+.history-header button { padding: 0 10px; font-size: .85rem; white-space: nowrap; }
+.history-header button:disabled { opacity: .7; }
+.history-list > .history-feedback { padding: 8px; text-align: center; }
 .history-filters { display: grid; gap: 10px; padding: 13px 14px; background: #fff; border-bottom: 1px solid var(--line); }
 .history-date-row { display: flex; gap: 12px; align-items: flex-end; justify-content: space-between; }
 .history-date-row label { flex: 1; min-width: 0; display: grid; gap: 5px; color: #56665b; font-size: .76rem; font-weight: 750; }

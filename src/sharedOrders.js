@@ -34,20 +34,41 @@ export function getTeamLink(hash) {
     : { deskId: null, invalid: true };
 }
 
+export async function loadDefaultDesk() {
+  const setting = await db.doc("orderDeskSettings/default").get({ source: "server" });
+  const deskId = setting.data()?.deskId;
+  if (typeof deskId !== "string" || !/^[a-f0-9]{32}$/.test(deskId)) {
+    throw new Error("Missing default order desk");
+  }
+  return deskId;
+}
+
 function ordersCollection(deskId) {
   return db.collection("orderDesks").doc(deskId).collection("orders");
 }
 
-export function watchSavedOrders(deskId, day, onOrders, onError) {
+function dayQuery(deskId, day) {
   const [start, end] = businessDayBounds(day);
   return ordersCollection(deskId).where("savedAt", ">=", start).where("savedAt", "<", end)
-    .orderBy("savedAt", "desc").onSnapshot({ includeMetadataChanges: true }, (snapshot) => {
-      const orders = snapshot.docs.map((doc) => {
-        const data = doc.data({ serverTimestamps: "estimate" });
-        return { ...data, id: doc.id, shared: true, savedAt: data.savedAt.toMillis() };
-      });
-      onOrders(orders, snapshot.metadata.fromCache);
-    }, onError);
+    .orderBy("savedAt", "desc");
+}
+
+function snapshotOrders(snapshot) {
+  return snapshot.docs.map((doc) => {
+    const data = doc.data({ serverTimestamps: "estimate" });
+    return { ...data, id: doc.id, shared: true, savedAt: data.savedAt.toMillis() };
+  });
+}
+
+export function watchSavedOrders(deskId, day, onOrders, onError) {
+  return dayQuery(deskId, day).onSnapshot({ includeMetadataChanges: true }, (snapshot) => {
+    onOrders(snapshotOrders(snapshot), snapshot.metadata.fromCache);
+  }, onError);
+}
+
+export async function fetchSavedOrders(deskId, day) {
+  const snapshot = await dayQuery(deskId, day).get({ source: "server" });
+  return snapshotOrders(snapshot);
 }
 
 export function newSharedOrderId(deskId) {
@@ -68,13 +89,13 @@ export function deleteSharedOrder(deskId, order) {
   });
 }
 
-export function writeSharedOrder(deskId, order, id, imported = false) {
+export function writeSharedOrder(deskId, order, id, imported = false, editingLocal = false) {
   const ref = ordersCollection(deskId).doc(id);
   const fields = {
     name: (order.name || "").trim(),
     phone: (order.phone || "").trim(),
     items: order.items.map(({ id, name, category, number, price, quantity, custom }) => ({
-      id, name, category, price, quantity,
+      id, name, category: category || "Saved order", price, quantity,
       ...(number == null ? {} : { number }),
       ...(custom ? { custom: true } : {}),
     })),
@@ -96,7 +117,7 @@ export function writeSharedOrder(deskId, order, id, imported = false) {
         savedAt: imported ? new Date(order.savedAt) : firebase.firestore.FieldValue.serverTimestamp(),
         revision: 1,
       });
-    } else if (!imported) {
+    } else if (!imported || editingLocal) {
       const saved = existing.data();
       const matches = saved.name === fields.name && saved.phone === fields.phone && saved.taxRate === fields.taxRate
         && saved.items.length === fields.items.length
