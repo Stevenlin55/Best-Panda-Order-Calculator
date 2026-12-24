@@ -1,6 +1,6 @@
 import { businessDate, businessDayBounds, getTeamLink } from "./sharedOrders";
 
-test("enters shared mode only when the full team link is present", () => {
+test("distinguishes an explicit team link, the default desk and an invalid link", () => {
   const deskId = "0123456789abcdef0123456789abcdef";
   expect(getTeamLink(`#team=${deskId}`)).toEqual({ deskId, invalid: false });
   expect(getTeamLink("")).toEqual({ deskId: null, invalid: false });

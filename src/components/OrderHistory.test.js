@@ -11,6 +11,27 @@ const order = {
   taxRate: 0.0975,
 };
 
+test("refreshes shared history with a downward pull at the top or the Refresh button", () => {
+  const refresh = jest.fn();
+  const shared = { history: { orders: [order] }, refresh };
+  const { container } = render(<OrderHistory orders={[order]} date={localDate(order.savedAt)} shared={shared} />);
+  const list = container.querySelector(".history-list");
+  const touch = (clientY) => ({ touches: [{ clientX: 80, clientY }] });
+  list.scrollTop = 45;
+  fireEvent.touchStart(list, touch(30));
+  fireEvent.touchMove(list, touch(130));
+  fireEvent.touchEnd(list);
+  expect(refresh).not.toHaveBeenCalled();
+  list.scrollTop = 0;
+  fireEvent.touchStart(list, touch(30));
+  fireEvent.touchMove(list, touch(130));
+  expect(screen.getByText("Release to refresh")).toBeInTheDocument();
+  fireEvent.touchEnd(list);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  expect(refresh).toHaveBeenCalledTimes(2);
+});
+
 test("a left swipe offers deletion without interfering with taps or vertical scrolling", async () => {
   const onOpen = jest.fn();
   const onDelete = jest.fn().mockResolvedValue(true);

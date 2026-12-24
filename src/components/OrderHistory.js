@@ -11,6 +11,8 @@ export default function OrderHistory({ orders, date, onDateChange, notice, onClo
   const deleteTrigger = useRef(null);
   const cancelDeleteRef = useRef(null);
   const swipeStart = useRef(null);
+  const pullStart = useRef(null);
+  const [pullReady, setPullReady] = useState(false);
   const suppressTap = useRef(false);
   useEffect(() => { closeRef.current?.focus(); }, []);
   useEffect(() => {
@@ -66,6 +68,31 @@ export default function OrderHistory({ orders, date, onDateChange, notice, onClo
     requestDelete(order, event.currentTarget.querySelector(".history-card-delete"));
   }
 
+  const canRefresh = sharedView && !shared.refreshing && !shared.syncBusy && !deleteTarget;
+
+  function startPull(event) {
+    const touch = event.touches[0];
+    pullStart.current = canRefresh && event.touches.length === 1 && event.currentTarget.scrollTop <= 0
+      ? { x: touch.clientX, y: touch.clientY } : null;
+  }
+
+  function movePull(event) {
+    const start = pullStart.current;
+    if (!start) return;
+    const touch = event.touches[0];
+    const distance = touch.clientY - start.y;
+    if (event.touches.length !== 1 || distance < 0 || (Math.abs(touch.clientX - start.x) > 10 && Math.abs(touch.clientX - start.x) > distance)) {
+      pullStart.current = null;
+    }
+    setPullReady(Boolean(pullStart.current && distance >= 65));
+  }
+
+  function endPull(event) {
+    if (event.type === "touchend" && canRefresh && pullReady) shared.refresh();
+    pullStart.current = null;
+    setPullReady(false);
+  }
+
   return (
     <section className="history-screen" role="dialog" aria-modal="true" aria-labelledby="history-title" onPointerDownCapture={() => { suppressTap.current = false; }} onKeyDown={(event) => {
       if (event.key === "Escape" && deleteTarget) {
@@ -75,16 +102,19 @@ export default function OrderHistory({ orders, date, onDateChange, notice, onClo
     }}>
       <header className="history-header">
         <div><h1 id="history-title">Past orders</h1><p>{sharedView ? "Shared orders · Central time" : "Saved on this device"}</p></div>
+        {sharedView && <button className="history-refresh" type="button" onClick={shared.refresh} disabled={!canRefresh}>
+          {shared.refreshing ? "Refreshing…" : "Refresh"}
+        </button>}
         <button ref={closeRef} type="button" onClick={onClose} disabled={deleting}>‹ Menu</button>
       </header>
       <div className="history-filters">
         {shared && (shared.hasLocalOrders || shared.error || shared.history?.fromCache) && <div className="shared-history-controls">
           {shared.hasLocalOrders && <div className="shared-history-tabs" aria-label="History source">
             <button type="button" aria-pressed={sharedView} onClick={() => shared.setDeviceHistory(false)} disabled={shared.syncBusy || Boolean(deleteTarget)}>Shared</button>
-            <button type="button" aria-pressed={!sharedView} onClick={() => shared.setDeviceHistory(true)} disabled={shared.syncBusy || Boolean(deleteTarget)}>This device</button>
+            <button type="button" aria-pressed={!sharedView} onClick={() => shared.setDeviceHistory(true)} disabled={shared.syncBusy || Boolean(deleteTarget)}>This device{shared.localCount > 0 && ` (${shared.localCount} pending)`}</button>
           </div>}
-          {!sharedView && shared.localCount > 0 && <button type="button" onClick={shared.importDeviceOrders} disabled={shared.syncBusy || Boolean(deleteTarget)}>
-            {shared.syncBusy ? "Importing…" : `Share ${shared.localCount} device ${shared.localCount === 1 ? "order" : "orders"}`}
+          {shared.localCount > 0 && <button type="button" onClick={shared.importDeviceOrders} disabled={shared.syncBusy || Boolean(deleteTarget)}>
+            {shared.syncBusy ? "Syncing device orders…" : `Sync ${shared.localCount} pending ${shared.localCount === 1 ? "order" : "orders"}`}
           </button>}
           {sharedView && shared.history?.fromCache && <small role="status">Offline copy. Totals may be out of date.</small>}
           {sharedView && shared.error && <small role="alert">{shared.error}</small>}
@@ -105,7 +135,8 @@ export default function OrderHistory({ orders, date, onDateChange, notice, onClo
         <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} disabled={Boolean(deleteTarget)} placeholder="Search name or phone" aria-label="Search saved orders" />
         {notice && <div className="history-feedback" role="status">{notice}</div>}
       </div>
-      <div className="history-list">
+      <div className="history-list" onTouchStart={startPull} onTouchMove={movePull} onTouchEnd={endPull} onTouchCancel={endPull}>
+        {pullReady && <div className="history-feedback" role="status">Release to refresh</div>}
         {matches.map((order) => {
           const totals = calculateTotals(order.items, order.taxRate);
           const label = order.name || order.phone || "Walk-in order";

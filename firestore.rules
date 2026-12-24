@@ -18,6 +18,11 @@ service cloud.firestore {
         && data.revision is int;
     }
 
+    // The calculator homepage resolves the same desk as the original team link.
+    match /orderDeskSettings/default {
+      allow get: if true;
+    }
+
     // The parent document is managed in Firebase and cannot be read or changed by clients.
     match /orderDesks/{deskId}/orders/{orderId} {
       allow get: if activeTeamLink(deskId);
