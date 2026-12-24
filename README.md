@@ -17,13 +17,15 @@ npm start
 
 - Search the complete menu or filter by category.
 - Tap a dish to add it and adjust quantities from either side of the screen.
-- Add an optional customer name, phone number, requested time, note, or custom charge.
+- Add a customer name or phone number if needed. Both are optional.
+- Expand **Add extra charge** when an additional amount is needed.
 - The current order and its start time are automatically saved in local
   browser storage and restored after a refresh.
 - Totals include the configured 9.75% tax rate.
-- Use **New order** to save the calculated order to history and immediately start fresh.
+- Use **New order** to save the calculated order to history with the current date and time and immediately start fresh.
 - Use **Clear** to reset an unfinished order, with an Undo action.
 - Use **History** to find saved orders by date, name, or phone number and edit them. Edits preserve the original saved timestamp and existing item prices, and keep the unfinished order separate.
+- History shows the selected day's saved order total with pre-tax sales and tax listed separately. Customer search filters the list and leaves the daily total intact.
 
 Saved orders are stored locally in the browser on the same site and device.
 Clearing browser site data removes the saved history.

@@ -1,4 +1,4 @@
-import { emptyDraft, loadOrderBook, localDate, ORDER_BOOK_KEY, saveOrder } from "./orderBook";
+import { emptyDraft, loadOrderBook, localDate, ORDER_BOOK_KEY, saveOrder, summarizeOrders } from "./orderBook";
 import { calculateTotals } from "./orderUtils";
 
 const shrimp = { id: "Shrimp::Shrimp with Broccoli", name: "Shrimp with Broccoli", price: 15.99, quantity: 1 };
@@ -13,7 +13,7 @@ test("migrates the existing unfinished order and preserves it across reloads", (
 });
 
 test("finishing an order saves its details and starts an empty draft", () => {
-  const draft = { ...emptyDraft(1000), items: [shrimp], name: "Test Customer", phone: "555-0100", requestedTime: "2026-12-24T18:30" };
+  const draft = { ...emptyDraft(1000), items: [shrimp], name: "Test Customer", phone: "555-0100" };
   const book = saveOrder({ draft, orders: [], editing: null }, 2000);
   expect(book.orders).toHaveLength(1);
   expect(book.orders[0]).toMatchObject({ ...draft, savedAt: 2000, updatedAt: 2000 });
@@ -38,4 +38,10 @@ test("editing replaces the original record, preserves its date and tax, and leav
 test("history groups orders by the browser's local calendar day", () => {
   expect(localDate(new Date(2026, 11, 23, 23, 59))).toBe("2026-12-23");
   expect(localDate(new Date(2026, 11, 24, 0, 1))).toBe("2026-12-24");
+});
+
+test("daily totals add the rounded amounts of completed orders only", () => {
+  const orders = [{ items: [shrimp], taxRate: 0.0975 }, { items: [{ price: 2.25, quantity: 1 }], taxRate: 0.0975 }];
+  expect(summarizeOrders(orders)).toEqual({ count: 2, subtotal: 18.24, tax: 1.78, total: 20.02 });
+  expect(summarizeOrders([])).toEqual({ count: 0, subtotal: 0, tax: 0, total: 0 });
 });

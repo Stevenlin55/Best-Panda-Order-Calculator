@@ -1,10 +1,10 @@
-import { TAX_RATE, parsePrice } from "./orderUtils";
+import { TAX_RATE, parsePrice, calculateTotals } from "./orderUtils";
 
 export const ORDER_BOOK_KEY = "bestPandaOrderBookV1";
 const LEGACY_KEY = "bestPandaOrderDeskV4";
 
 export function emptyDraft(now = Date.now()) {
-  return { items: [], name: "", phone: "", note: "", requestedTime: "", startedAt: now, taxRate: TAX_RATE };
+  return { items: [], name: "", phone: "", startedAt: now, taxRate: TAX_RATE };
 }
 
 export function loadOrderBook(storage = localStorage, session = sessionStorage) {
@@ -67,4 +67,16 @@ export function localDate(timestamp = Date.now()) {
 
 export function timestampLabel(timestamp) {
   return new Date(timestamp).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+export function summarizeOrders(orders) {
+  const cents = orders.reduce((sum, order) => {
+    const totals = calculateTotals(order.items, order.taxRate);
+    return {
+      subtotal: sum.subtotal + Math.round(totals.subtotal * 100),
+      tax: sum.tax + Math.round(totals.tax * 100),
+      total: sum.total + Math.round(totals.total * 100),
+    };
+  }, { subtotal: 0, tax: 0, total: 0 });
+  return { count: orders.length, subtotal: cents.subtotal / 100, tax: cents.tax / 100, total: cents.total / 100 };
 }

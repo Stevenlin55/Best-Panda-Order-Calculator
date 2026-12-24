@@ -74,8 +74,8 @@ export default function Menu() {
   const activeOrder = book.editing || book.draft;
   const { items: orderItems, startedAt } = activeOrder;
   const [orderOpen, setOrderOpen] = useState(Boolean(initial.book.editing));
-  const [customName, setCustomName] = useState("");
   const [customPrice, setCustomPrice] = useState("");
+  const [customChargeOpen, setCustomChargeOpen] = useState(false);
   const searchRef = useRef(null);
 
   useEffect(() => {
@@ -243,14 +243,14 @@ export default function Menu() {
     if (!Number.isFinite(price) || price <= 0) return;
     const item = {
       id: `custom-${Date.now()}`,
-      name: customName.trim() || "Extra charge",
+      name: "Extra charge",
       category: "Custom",
       price,
       custom: true,
     };
     updateQuantity(item, 1);
-    setCustomName("");
     setCustomPrice("");
+    setCustomChargeOpen(false);
   }
 
   function startNewOrder() {
@@ -299,8 +299,8 @@ export default function Menu() {
   function resetView() {
     setActiveCategory("All");
     setSearch("");
-    setCustomName("");
     setCustomPrice("");
+    setCustomChargeOpen(false);
     setOrderOpen(false);
     window.scrollTo(0, 0);
     if (window.matchMedia("(min-width: 881px)").matches) {
@@ -458,7 +458,6 @@ export default function Menu() {
             <div className="customer-fields">
               <label><span>Customer name</span><input value={activeOrder.name || ""} placeholder="Name (optional)" autoComplete="off" onChange={(event) => updateField("name", event.target.value)} /></label>
               <label><span>Phone number</span><input type="tel" value={activeOrder.phone || ""} placeholder="Phone (optional)" autoComplete="off" onChange={(event) => updateField("phone", event.target.value)} /></label>
-              <label className="requested-time"><span>Requested time (optional)</span><input type="datetime-local" value={activeOrder.requestedTime || ""} onChange={(event) => updateField("requestedTime", event.target.value)} /></label>
             </div>
             <div className="order-lines">
               {orderItems.length ? (
@@ -492,26 +491,12 @@ export default function Menu() {
               )}
             </div>
 
-            <label className="order-note">
-              <span>Order note (optional)</span>
-              <input
-                value={activeOrder.note || ""}
-                onChange={(event) => updateField("note", event.target.value)}
-                placeholder="Special instructions"
-              />
-            </label>
-
-            <form className="custom-charge" onSubmit={addCustomItem}>
-              <p>Add a custom charge</p>
-              <div>
-                <label>
-                  <span className="sr-only">Charge name</span>
-                  <input
-                    value={customName}
-                    onChange={(event) => setCustomName(event.target.value)}
-                    placeholder="Label (optional)"
-                  />
-                </label>
+            {activeOrder.note && <p className="legacy-order-note">{activeOrder.note}</p>}
+            <div className="custom-charge">
+              <button type="button" className="custom-charge-toggle" aria-expanded={customChargeOpen} onClick={() => setCustomChargeOpen((open) => !open)}>
+                {customChargeOpen ? "Cancel extra charge" : "+ Add extra charge"}
+              </button>
+              {customChargeOpen && <form className="custom-charge-form" onSubmit={addCustomItem}>
                 <label className="money-input">
                   <span aria-hidden="true">$</span>
                   <input
@@ -519,6 +504,7 @@ export default function Menu() {
                     min="0"
                     step="0.01"
                     inputMode="decimal"
+                    required
                     value={customPrice}
                     onChange={(event) => setCustomPrice(event.target.value)}
                     placeholder="0.00"
@@ -526,8 +512,8 @@ export default function Menu() {
                   />
                 </label>
                 <button type="submit" disabled={Number(customPrice) <= 0 || !Number.isFinite(Number(customPrice))}>Add</button>
-              </div>
-            </form>
+              </form>}
+            </div>
           </div>
 
           <div className="totals-card">
