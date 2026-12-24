@@ -4,7 +4,7 @@ import Header from "./Header";
 import CategoryPicker from "./CategoryPicker";
 import OrderHistory from "./OrderHistory";
 import useSharedOrders from "../useSharedOrders";
-import { businessDate, businessTime, getTeamLink, newSharedOrderId, writeSharedOrder } from "../sharedOrders";
+import { businessDate, businessTime, deleteSharedOrder, getTeamLink, newSharedOrderId, writeSharedOrder } from "../sharedOrders";
 import { emptyDraft, loadOrderBook, localDate, ORDER_BOOK_KEY, saveOrder, timestampLabel } from "../orderBook";
 import { CATEGORY_NAMES, matchesMenuSearch, menuNumber } from "../menuConfig";
 import {
@@ -193,12 +193,13 @@ export default function Menu() {
   }, []);
 
   useEffect(() => {
-    if (shared.access === "allowed" || shared.access === "checking" || !bookRef.current.editing?.shared) return;
+    const editing = bookRef.current.editing;
+    if (!editing?.shared || editing.sharedDeskId === deskId) return;
     const next = { ...bookRef.current, editing: null };
     bookRef.current = next;
     setBook(next);
     setOrderOpen(false);
-  }, [shared.access]);
+  }, [deskId]);
 
   useEffect(() => {
     if (!orderOpen && !historyOpen) return;
@@ -214,7 +215,7 @@ export default function Menu() {
         event.preventDefault();
         searchRef.current && searchRef.current.focus();
       }
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.defaultPrevented) {
         if (historyOpen) setHistoryOpen(false);
         else if (orderOpen) setOrderOpen(false);
         else if (search) setSearch("");
@@ -367,6 +368,36 @@ export default function Menu() {
     setHistoryOpen(false);
     setOrderOpen(true);
     setNotice(null);
+  }
+
+  async function removeSavedOrder(order) {
+    if (syncLock.current) return false;
+    setSyncMessage("");
+    setNotice(null);
+    if (!order.shared) {
+      if (!persistBook((current) => ({
+        ...current,
+        orders: current.orders.filter((entry) => entry.id !== order.id),
+        editing: current.editing?.id === order.id ? null : current.editing,
+      }), true)) return false;
+      setNotice({ message: order.sharedImported ? "Device copy removed" : "Order deleted" });
+      return true;
+    }
+
+    if (!deskId) return false;
+    syncLock.current = true;
+    setSyncBusy(true);
+    try {
+      await deleteSharedOrder(deskId, order);
+      setNotice({ message: "Order deleted for everyone" });
+      return true;
+    } catch (error) {
+      setSyncMessage(error.code === "order-conflict" ? error.message : "Couldn't delete the order. Check your connection and try again.");
+      return false;
+    } finally {
+      syncLock.current = false;
+      setSyncBusy(false);
+    }
   }
 
   function cancelEdit() {
@@ -664,6 +695,7 @@ export default function Menu() {
         notice={storageError || syncMessage || notice?.message}
         onClose={() => { setHistoryOpen(false); setNotice(null); setSyncMessage(""); }}
         onOpen={editSavedOrder}
+        onDelete={removeSavedOrder}
         shared={deskId ? { ...shared, deviceHistory, setDeviceHistory, syncBusy, hasLocalOrders: book.orders.length > 0, localCount: book.orders.filter((order) => !order.sharedImported && order.items.length).length, importDeviceOrders } : null}
       />}
     </div>

@@ -30,6 +30,7 @@ service cloud.firestore {
       allow update: if activeTeamLink(deskId) && validOrder(request.resource.data)
         && request.resource.data.savedAt == resource.data.savedAt
         && request.resource.data.revision == resource.data.revision + 1;
+      allow delete: if activeTeamLink(deskId);
     }
 
     // The public restaurant site and price editor use these menu collections.
