@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import db from "./firebase";
 import Header from "./Header";
-import { CATEGORY_NAMES } from "../menuConfig";
+import CategoryPicker from "./CategoryPicker";
+import { CATEGORY_NAMES, matchesMenuSearch, menuNumber } from "../menuConfig";
 import {
   calculateTotals,
   formatCurrency,
@@ -45,12 +46,19 @@ function loadInitialOrder() {
   return { items: [], note: "", startedAt: Date.now() };
 }
 
-function QuantityControl({ item, quantity, onChange, compact = false }) {
+function QuantityControl({ item, quantity, onChange, onStep, compact = false }) {
+  const [draft, setDraft] = useState(null);
+
+  function commitDraft() {
+    if (draft !== null && /^\d+$/.test(draft)) onChange(item, draft);
+    setDraft(null);
+  }
+
   return (
     <div className={`quantity-control ${compact ? "compact" : ""}`}>
       <button
         type="button"
-        onClick={() => onChange(item, quantity - 1)}
+        onClick={() => onStep(item, -1)}
         aria-label={`Remove one ${item.name}`}
       >
         −
@@ -59,13 +67,16 @@ function QuantityControl({ item, quantity, onChange, compact = false }) {
         type="number"
         min="0"
         inputMode="numeric"
-        value={quantity}
-        onChange={(event) => onChange(item, event.target.value)}
+        value={draft === null ? quantity : draft}
+        onFocus={(event) => event.target.select()}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commitDraft}
+        onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
         aria-label={`${item.name} quantity`}
       />
       <button
         type="button"
-        onClick={() => onChange(item, quantity + 1)}
+        onClick={() => onStep(item, 1)}
         aria-label={`Add one ${item.name}`}
       >
         +
@@ -85,6 +96,7 @@ export default function Menu() {
   const [orderNote, setOrderNote] = useState(initialOrder.note || "");
   const [startedAt, setStartedAt] = useState(initialOrder.startedAt || Date.now());
   const [orderOpen, setOrderOpen] = useState(false);
+  const [confirmNewOrder, setConfirmNewOrder] = useState(false);
   const [customName, setCustomName] = useState("");
   const [customPrice, setCustomPrice] = useState("");
   const searchRef = useRef(null);
@@ -109,7 +121,7 @@ export default function Menu() {
                   description: data.description || "",
                   number: data.number,
                 };
-              }),
+              }).sort((a, b) => Number(a.number) - Number(b.number)),
             };
           })
         );
@@ -137,6 +149,13 @@ export default function Menu() {
   }, [orderItems, orderNote, startedAt]);
 
   useEffect(() => {
+    if (!orderOpen && !confirmNewOrder) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previous; };
+  }, [orderOpen, confirmNewOrder]);
+
+  useEffect(() => {
     function handleShortcut(event) {
       const isTyping = ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName);
       if (event.key === "/" && !isTyping) {
@@ -144,13 +163,14 @@ export default function Menu() {
         searchRef.current && searchRef.current.focus();
       }
       if (event.key === "Escape") {
-        if (orderOpen) setOrderOpen(false);
+        if (confirmNewOrder) setConfirmNewOrder(false);
+        else if (orderOpen) setOrderOpen(false);
         else if (search) setSearch("");
       }
     }
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, [orderOpen, search]);
+  }, [orderOpen, search, confirmNewOrder]);
 
   const allItems = useMemo(
     () => categories.flatMap((category) => category.items),
@@ -167,18 +187,12 @@ export default function Menu() {
   );
 
   const filteredItems = useMemo(() => {
-    const query = search.trim().toLowerCase();
     return allItems.filter((item) => {
       const matchesCategory =
         activeCategory === "All" ||
         (activeCategory === "In order" && Boolean(quantityById[item.id])) ||
         item.category === activeCategory;
-      const matchesSearch =
-        !query ||
-        item.name.toLowerCase().includes(query) ||
-        item.category.toLowerCase().includes(query) ||
-        item.description.toLowerCase().includes(query);
-      return matchesCategory && matchesSearch;
+      return matchesCategory && matchesMenuSearch(item, search);
     });
   }, [activeCategory, allItems, quantityById, search]);
 
@@ -186,10 +200,23 @@ export default function Menu() {
     setOrderItems((items) => setOrderItemQuantity(items, item, quantity));
   }
 
+  function stepQuantity(item, delta) {
+    setOrderItems((items) => {
+      const quantity = items.find((entry) => entry.id === item.id)?.quantity || 0;
+      return setOrderItemQuantity(items, item, Number(quantity) + delta);
+    });
+  }
+
+  function changeCategory(category) {
+    setActiveCategory(category);
+    setSearch("");
+    window.scrollTo(0, 0);
+  }
+
   function addCustomItem(event) {
     event.preventDefault();
-    const price = parsePrice(customPrice);
-    if (price <= 0) return;
+    const price = Number(customPrice);
+    if (!Number.isFinite(price) || price <= 0) return;
     const item = {
       id: `custom-${Date.now()}`,
       name: customName.trim() || "Extra charge",
@@ -203,16 +230,23 @@ export default function Menu() {
   }
 
   function startNewOrder() {
-    if (orderItems.length && !window.confirm("Clear this order and start a new one?")) {
-      return;
-    }
+    if (orderItems.length || orderNote) setConfirmNewOrder(true);
+    else clearOrder();
+  }
+
+  function clearOrder() {
     setOrderItems([]);
     setOrderNote("");
     setStartedAt(Date.now());
     setActiveCategory("All");
+    setSearch("");
+    setCustomName("");
+    setCustomPrice("");
+    setConfirmNewOrder(false);
     setOrderOpen(false);
     sessionStorage.removeItem("currentOrder");
     sessionStorage.removeItem("savedOrder");
+    window.scrollTo(0, 0);
     if (window.matchMedia("(min-width: 881px)").matches) {
       searchRef.current && searchRef.current.focus();
     }
@@ -251,8 +285,13 @@ export default function Menu() {
                 ref={searchRef}
                 type="search"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search the menu"
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setActiveCategory("All");
+                  window.scrollTo(0, 0);
+                }}
+                placeholder="Dish name or menu #"
+                autoComplete="off"
               />
               {search && (
                 <button type="button" onClick={() => setSearch("")} aria-label="Clear search">
@@ -261,18 +300,7 @@ export default function Menu() {
               )}
             </label>
 
-            <div className="category-tabs" aria-label="Menu categories">
-              {["All", "In order", ...CATEGORY_NAMES].map((category) => (
-                <button
-                  type="button"
-                  key={category}
-                  className={activeCategory === category ? "active" : ""}
-                  onClick={() => setActiveCategory(category)}
-                >
-                  {category}
-                </button>
-              ))}
-            </div>
+            <CategoryPicker value={activeCategory} onChange={changeCategory} orderCount={itemCount} />
           </div>
 
           {loading && (
@@ -306,23 +334,24 @@ export default function Menu() {
                       <button
                         type="button"
                         className="dish-main-action"
-                        onClick={() => updateQuantity(item, quantity + 1)}
+                        onClick={() => stepQuantity(item, 1)}
                         aria-label={`Add ${item.name}`}
                       >
                         <span className="dish-copy">
-                          <small>{item.category}</small>
+                          <small>{menuNumber(item) && `${menuNumber(item)} · `}{item.category}</small>
                           <strong>{item.name}</strong>
                           {item.description && <em>{item.description}</em>}
                         </span>
                         <span className="dish-price">{formatCurrency(item.price)}</span>
                       </button>
                       {quantity > 0 ? (
-                        <QuantityControl item={item} quantity={quantity} onChange={updateQuantity} />
+                        <QuantityControl item={item} quantity={quantity} onChange={updateQuantity} onStep={stepQuantity} />
                       ) : (
                         <button
                           type="button"
                           className="quick-add"
-                          onClick={() => updateQuantity(item, 1)}
+                          aria-label={`Add one ${item.name}`}
+                          onClick={() => stepQuantity(item, 1)}
                         >
                           Add <span aria-hidden="true">+</span>
                         </button>
@@ -334,7 +363,7 @@ export default function Menu() {
               {!filteredItems.length && (
                 <div className="workspace-message">
                   <h2>No matching dishes</h2>
-                  <p>Try another spelling or select “All.”</p>
+                  <p>Try another spelling or select “All dishes.”</p>
                 </div>
               )}
             </>
@@ -353,82 +382,86 @@ export default function Menu() {
               <h2>{itemCount ? `${itemCount} ${itemCount === 1 ? "item" : "items"}` : "No items yet"}</h2>
               <span>Started {startedLabel}</span>
             </div>
-            <button type="button" className="close-order" onClick={() => setOrderOpen(false)} aria-label="Close order">
-              ×
+            <button type="button" className="close-order" onClick={() => setOrderOpen(false)} aria-label="Back to menu">
+              ‹ Menu
             </button>
           </div>
 
-          <label className="order-note">
-            <span>Customer / order note</span>
-            <input
-              value={orderNote}
-              onChange={(event) => setOrderNote(event.target.value)}
-              placeholder="Name, phone, or special note"
-            />
-          </label>
-
-          <div className="order-lines">
-            {orderItems.length ? (
-              orderItems.map((item) => (
-                <article className="order-line" key={item.id}>
-                  <div className="order-line-top">
-                    <div>
-                      <small>{item.category}</small>
-                      <strong>{item.name}</strong>
+          <div className="order-scrollable">
+            <div className="order-lines">
+              {orderItems.length ? (
+                orderItems.map((item) => (
+                  <article className="order-line" key={item.id}>
+                    <div className="order-line-top">
+                      <div>
+                        <small>{menuNumber(item) && `${menuNumber(item)} · `}{item.category} · {formatCurrency(item.price)} each</small>
+                        <strong>{item.name}</strong>
+                      </div>
+                      <b>{formatCurrency(item.price * item.quantity)}</b>
                     </div>
-                    <b>{formatCurrency(item.price * item.quantity)}</b>
-                  </div>
-                  <div className="order-line-controls">
-                    <QuantityControl
-                      item={item}
-                      quantity={item.quantity}
-                      onChange={updateQuantity}
-                      compact
-                    />
-                    <button type="button" onClick={() => updateQuantity(item, 0)}>Remove</button>
-                  </div>
-                </article>
-              ))
-            ) : (
-              <div className="empty-order">
-                <span aria-hidden="true">＋</span>
-                <strong>Your order is empty</strong>
-                <p>Tap any menu item to add it here.</p>
-              </div>
-            )}
-          </div>
-
-          <form className="custom-charge" onSubmit={addCustomItem}>
-            <p>Add a custom charge</p>
-            <div>
-              <label>
-                <span className="sr-only">Charge name</span>
-                <input
-                  value={customName}
-                  onChange={(event) => setCustomName(event.target.value)}
-                  placeholder="Label (optional)"
-                />
-              </label>
-              <label className="money-input">
-                <span aria-hidden="true">$</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  inputMode="decimal"
-                  value={customPrice}
-                  onChange={(event) => setCustomPrice(event.target.value)}
-                  placeholder="0.00"
-                  aria-label="Custom charge amount"
-                />
-              </label>
-              <button type="submit" disabled={parsePrice(customPrice) <= 0}>Add</button>
+                    <div className="order-line-controls">
+                      <QuantityControl
+                        item={item}
+                        quantity={item.quantity}
+                        onChange={updateQuantity}
+                        onStep={stepQuantity}
+                        compact
+                      />
+                      <button type="button" onClick={() => updateQuantity(item, 0)} aria-label={`Remove ${item.name} from order`}>Remove</button>
+                    </div>
+                  </article>
+                ))
+              ) : (
+                <div className="empty-order">
+                  <span aria-hidden="true">＋</span>
+                  <strong>Your order is empty</strong>
+                  <p>Tap any menu item to add it here.</p>
+                </div>
+              )}
             </div>
-          </form>
+
+            <label className="order-note">
+              <span>Customer / order note (optional)</span>
+              <input
+                value={orderNote}
+                onChange={(event) => setOrderNote(event.target.value)}
+                placeholder="Name, phone, or special note"
+              />
+            </label>
+
+            <form className="custom-charge" onSubmit={addCustomItem}>
+              <p>Add a custom charge</p>
+              <div>
+                <label>
+                  <span className="sr-only">Charge name</span>
+                  <input
+                    value={customName}
+                    onChange={(event) => setCustomName(event.target.value)}
+                    placeholder="Label (optional)"
+                  />
+                </label>
+                <label className="money-input">
+                  <span aria-hidden="true">$</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={customPrice}
+                    onChange={(event) => setCustomPrice(event.target.value)}
+                    placeholder="0.00"
+                    aria-label="Custom charge amount"
+                  />
+                </label>
+                <button type="submit" disabled={Number(customPrice) <= 0 || !Number.isFinite(Number(customPrice))}>Add</button>
+              </div>
+            </form>
+            <button type="button" className="mobile-print" onClick={() => window.print()} disabled={!orderItems.length}>Print receipt</button>
+          </div>
 
           <div className="totals-card">
             <div><span>Subtotal</span><strong>{formatCurrency(totals.subtotal)}</strong></div>
-            <div><span>Tax ({Math.round(TAX_RATE * 100)}%)</span><strong>{formatCurrency(totals.tax)}</strong></div>
+            <div><span>Tax ({Number((TAX_RATE * 100).toFixed(2))}%)</span><strong>{formatCurrency(totals.tax)}</strong></div>
             <div className="grand-total"><span>Total</span><strong>{formatCurrency(totals.total)}</strong></div>
           </div>
 
@@ -436,6 +469,7 @@ export default function Menu() {
             <button type="button" className="print-order" onClick={() => window.print()} disabled={!orderItems.length}>
               Print receipt
             </button>
+            <button type="button" className="add-more-dishes" onClick={() => setOrderOpen(false)}>Add dishes</button>
             <button type="button" className="new-order" onClick={startNewOrder}>
               New order
             </button>
@@ -446,8 +480,18 @@ export default function Menu() {
       <button type="button" className="mobile-order-bar" onClick={() => setOrderOpen(true)}>
         <span><b>{itemCount}</b> {itemCount === 1 ? "item" : "items"}</span>
         <strong>{formatCurrency(totals.total)}</strong>
-        <em>Review order</em>
+        <em>Review order →</em>
       </button>
+      {confirmNewOrder && (
+        <div className="new-order-overlay">
+          <div className="new-order-dialog" role="dialog" aria-modal="true" aria-labelledby="new-order-title">
+            <h2 id="new-order-title">Start a new order?</h2>
+            <p>This will clear the current {itemCount}-item order ({formatCurrency(totals.total)}).</p>
+            <button type="button" className="keep-order" onClick={() => setConfirmNewOrder(false)}>Keep current order</button>
+            <button type="button" className="new-order" onClick={clearOrder}>Clear &amp; start new order</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

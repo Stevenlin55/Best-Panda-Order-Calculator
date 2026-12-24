@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import db from "./firebase";
 import logo from "./panda.png";
-import { CATEGORY_NAMES } from "../menuConfig";
+import CategoryPicker from "./CategoryPicker";
+import { CATEGORY_NAMES, matchesMenuSearch, menuNumber } from "../menuConfig";
 import { formatCurrency, parsePrice } from "../orderUtils";
 import "../admin.css";
 
@@ -40,9 +41,10 @@ export default function MenuAdmin() {
                 name: document.id,
                 category,
                 number: data.number,
+                description: data.description || "",
                 price: parsePrice(data.price),
               };
-            });
+            }).sort((a, b) => Number(a.number) - Number(b.number));
           })
         );
 
@@ -64,24 +66,21 @@ export default function MenuAdmin() {
 
   useEffect(() => {
     if (!editingItem || !priceInputRef.current) return;
-    priceInputRef.current.focus();
-    priceInputRef.current.select();
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previous; };
   }, [editingItem]);
 
   const visibleItems = useMemo(() => {
-    const query = search.trim().toLowerCase();
     return items.filter((item) => {
       const matchesCategory =
         activeCategory === "All" || item.category === activeCategory;
-      const matchesSearch =
-        !query ||
-        item.name.toLowerCase().includes(query) ||
-        item.category.toLowerCase().includes(query);
-      return matchesCategory && matchesSearch;
+      return matchesCategory && matchesMenuSearch(item, search);
     });
   }, [activeCategory, items, search]);
 
   function openEditor(item) {
+    if (undoing) return;
     setEditingItem(item);
     setDraftPrice(item.price.toFixed(2));
     setConfirmingPrice(null);
@@ -98,10 +97,10 @@ export default function MenuAdmin() {
 
   async function savePrice(event) {
     event.preventDefault();
-    if (!editingItem) return;
+    if (!editingItem || saving) return;
 
-    const nextPrice = Math.round(parsePrice(draftPrice) * 100) / 100;
-    if (nextPrice <= 0 || nextPrice > 999.99) {
+    const nextPrice = Number(draftPrice);
+    if (!/^\d{1,3}(?:\.\d{0,2})?$/.test(draftPrice.trim()) || nextPrice <= 0 || nextPrice > 999.99) {
       setSaveError("Enter a price between $0.01 and $999.99.");
       return;
     }
@@ -112,6 +111,7 @@ export default function MenuAdmin() {
     }
 
     if (confirmingPrice !== nextPrice) {
+      priceInputRef.current?.blur();
       setConfirmingPrice(nextPrice);
       setSaveError("");
       return;
@@ -120,10 +120,14 @@ export default function MenuAdmin() {
     setSaving(true);
     setSaveError("");
     try {
-      await db
-        .collection(editingItem.category)
-        .doc(editingItem.documentId)
-        .update({ price: firestorePrice(nextPrice) });
+      const reference = db.collection(editingItem.category).doc(editingItem.documentId);
+      await db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(reference);
+        if (!snapshot.exists || parsePrice(snapshot.data().price) !== editingItem.price) {
+          throw new Error("price-changed");
+        }
+        transaction.update(reference, { price: firestorePrice(nextPrice) });
+      });
 
       const change = {
         item: editingItem,
@@ -140,7 +144,9 @@ export default function MenuAdmin() {
       setDraftPrice("");
       setConfirmingPrice(null);
     } catch (error) {
-      setSaveError("That price did not save. Check the connection and try again.");
+      setSaveError(error.message === "price-changed"
+        ? "The price changed elsewhere. Close this editor and refresh before trying again."
+        : "That price did not save. Check the connection and try again.");
     } finally {
       setSaving(false);
     }
@@ -149,11 +155,16 @@ export default function MenuAdmin() {
   async function undoLastChange() {
     if (!lastChange || undoing) return;
     setUndoing(true);
+    setSaveError("");
     try {
-      await db
-        .collection(lastChange.item.category)
-        .doc(lastChange.item.documentId)
-        .update({ price: firestorePrice(lastChange.before) });
+      const reference = db.collection(lastChange.item.category).doc(lastChange.item.documentId);
+      await db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(reference);
+        if (!snapshot.exists || parsePrice(snapshot.data().price) !== lastChange.after) {
+          throw new Error("price-changed");
+        }
+        transaction.update(reference, { price: firestorePrice(lastChange.before) });
+      });
       setItems((current) =>
         current.map((item) =>
           item.id === lastChange.item.id
@@ -163,7 +174,9 @@ export default function MenuAdmin() {
       );
       setLastChange(null);
     } catch (error) {
-      setSaveError("Undo did not work. Check the connection and try again.");
+      setSaveError(error.message === "price-changed"
+        ? "This price changed elsewhere. Refresh to see the current price."
+        : "Undo did not work. Check the connection and try again.");
     } finally {
       setUndoing(false);
     }
@@ -186,9 +199,8 @@ export default function MenuAdmin() {
 
       <main className="price-admin-main">
         <section className="price-admin-intro">
-          <p className="staff-kicker">Price manager</p>
-          <h1>Tap a dish to change its price</h1>
-          <p>Every saved change goes live in Firestore immediately.</p>
+          <h1>Menu prices</h1>
+          <p>Tap a dish to edit. Saved prices update the live menu.</p>
         </section>
 
         <div className="price-admin-controls">
@@ -198,8 +210,13 @@ export default function MenuAdmin() {
             <input
               type="search"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search dishes"
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setActiveCategory("All");
+                window.scrollTo(0, 0);
+              }}
+              placeholder="Dish name or menu #"
+              autoComplete="off"
             />
             {search && (
               <button type="button" onClick={() => setSearch("")} aria-label="Clear search">
@@ -208,18 +225,11 @@ export default function MenuAdmin() {
             )}
           </label>
 
-          <div className="price-category-tabs" aria-label="Menu categories">
-            {["All", ...CATEGORY_NAMES].map((category) => (
-              <button
-                type="button"
-                key={category}
-                className={activeCategory === category ? "active" : ""}
-                onClick={() => setActiveCategory(category)}
-              >
-                {category}
-              </button>
-            ))}
-          </div>
+          <CategoryPicker value={activeCategory} onChange={(category) => {
+            setActiveCategory(category);
+            setSearch("");
+            window.scrollTo(0, 0);
+          }} />
         </div>
 
         {loading && (
@@ -250,15 +260,16 @@ export default function MenuAdmin() {
                   className="price-row"
                   key={item.id}
                   onClick={() => openEditor(item)}
+                  disabled={undoing}
                   aria-label={`Edit ${item.name}, currently ${formatCurrency(item.price)}`}
                 >
                   <span className="price-row-copy">
-                    <small>{item.category}</small>
+                    <small>{menuNumber(item) && `${menuNumber(item)} · `}{item.category}</small>
                     <strong>{item.name}</strong>
                   </span>
                   <span className="price-row-value">
                     <strong>{formatCurrency(item.price)}</strong>
-                    <small>Edit</small>
+                    <small>Edit ›</small>
                   </span>
                 </button>
               ))}
@@ -291,7 +302,7 @@ export default function MenuAdmin() {
             <div className="price-editor-handle" aria-hidden="true" />
             <div className="price-editor-heading">
               <span>
-                <small>{editingItem.category}</small>
+                <small>{menuNumber(editingItem) && `${menuNumber(editingItem)} · `}{editingItem.category}</small>
                 <strong id="price-editor-title">{editingItem.name}</strong>
               </span>
               <button type="button" onClick={closeEditor} aria-label="Close price editor">×</button>
@@ -301,14 +312,15 @@ export default function MenuAdmin() {
               Current price <strong>{formatCurrency(editingItem.price)}</strong>
             </p>
             <label className="price-editor-input">
+              <span className="sr-only">New price</span>
               <span>$</span>
               <input
                 ref={priceInputRef}
-                type="number"
-                min="0.01"
-                max="999.99"
-                step="0.01"
+                type="text"
                 inputMode="decimal"
+                autoComplete="off"
+                disabled={saving}
+                onFocus={(event) => event.target.select()}
                 value={draftPrice}
                 onChange={(event) => {
                   setDraftPrice(event.target.value);
@@ -340,8 +352,8 @@ export default function MenuAdmin() {
                 </div>
               </div>
             ) : (
-              <button type="submit" className="save-price-button" disabled={saving}>
-                {saving ? "Saving…" : `Save ${formatCurrency(parsePrice(draftPrice))}`}
+              <button type="submit" className="save-price-button" disabled={saving || !draftPrice.trim() || Number(draftPrice) === editingItem.price}>
+                {saving ? "Saving…" : Number(draftPrice) === editingItem.price ? "Enter a new price" : `Review ${formatCurrency(parsePrice(draftPrice))}`}
               </button>
             )}
           </form>
