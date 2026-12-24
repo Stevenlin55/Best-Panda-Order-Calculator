@@ -3,6 +3,8 @@ import db from "./firebase";
 import Header from "./Header";
 import CategoryPicker from "./CategoryPicker";
 import OrderHistory from "./OrderHistory";
+import useSharedOrders from "../useSharedOrders";
+import { businessDate, businessTime, newSharedOrderId, sharedOrdersEnabled, signInToOrders, signOutOfOrders, writeSharedOrder } from "../sharedOrders";
 import { emptyDraft, loadOrderBook, localDate, ORDER_BOOK_KEY, saveOrder, timestampLabel } from "../orderBook";
 import { CATEGORY_NAMES, matchesMenuSearch, menuNumber } from "../menuConfig";
 import {
@@ -65,6 +67,12 @@ export default function Menu() {
   const [storageError, setStorageError] = useState(initial.error);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyDate, setHistoryDate] = useState(() => localDate(initial.book.editing?.savedAt || Date.now()));
+  const [sharedDay, setSharedDay] = useState(businessDate);
+  const [deviceHistory, setDeviceHistory] = useState(false);
+  const shared = useSharedOrders(sharedDay, historyOpen && !deviceHistory);
+  const [syncMessage, setSyncMessage] = useState("");
+  const [syncBusy, setSyncBusy] = useState(false);
+  const syncLock = useRef(false);
   const [notice, setNotice] = useState(null);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -125,13 +133,14 @@ export default function Menu() {
       const stored = localStorage.getItem(ORDER_BOOK_KEY);
       if (stored && stored !== persistedBookRef.current) {
         const latest = loadOrderBook();
+        if (bookRef.current.editing?.shared) latest.editing = bookRef.current.editing;
         bookRef.current = latest;
         persistedBookRef.current = stored;
         setBook(latest);
         setNotice({ message: "Orders updated in another tab. Please try again." });
         return false;
       }
-      const serialized = JSON.stringify(next);
+      const serialized = JSON.stringify(next.editing?.shared ? { ...next, editing: null } : next);
       localStorage.setItem(ORDER_BOOK_KEY, serialized);
       persistedBookRef.current = serialized;
       setStorageError("");
@@ -145,6 +154,7 @@ export default function Menu() {
   }
 
   function updateActive(update) {
+    if (syncLock.current) return;
     setNotice(null);
     persistBook((current) => {
       const key = current.editing ? "editing" : "draft";
@@ -162,6 +172,7 @@ export default function Menu() {
       try {
         const next = JSON.parse(event.newValue);
         if (!Array.isArray(next.orders) || !Array.isArray(next.draft?.items)) return;
+        if (bookRef.current.editing?.shared) next.editing = bookRef.current.editing;
         bookRef.current = next;
         persistedBookRef.current = event.newValue;
         setBook(next);
@@ -171,6 +182,14 @@ export default function Menu() {
     window.addEventListener("storage", syncStorage);
     return () => window.removeEventListener("storage", syncStorage);
   }, []);
+
+  useEffect(() => {
+    if (shared.access === "allowed" || shared.access === "checking" || !bookRef.current.editing?.shared) return;
+    const next = { ...bookRef.current, editing: null };
+    bookRef.current = next;
+    setBook(next);
+    setOrderOpen(false);
+  }, [shared.access]);
 
   useEffect(() => {
     if (!orderOpen && !historyOpen) return;
@@ -253,10 +272,48 @@ export default function Menu() {
     setCustomChargeOpen(false);
   }
 
-  function startNewOrder() {
+  async function startNewOrder() {
+    if (syncLock.current) return;
     const current = bookRef.current;
     const edited = Boolean(current.editing);
-    const hasItems = (current.editing || current.draft).items.length > 0;
+    const active = current.editing || current.draft;
+    const hasItems = active.items.length > 0;
+    if ((active.shared || active.pendingSharedId) && shared.access !== "allowed") {
+      setHistoryOpen(true);
+      setSyncMessage("Sign in to save changes to this shared order.");
+      return;
+    }
+    if (active.shared || (!edited && hasItems && shared.access === "allowed")) {
+      const id = active.id || active.pendingSharedId || newSharedOrderId();
+      if (!edited && !active.pendingSharedId && !persistBook((previous) => ({ ...previous, draft: { ...previous.draft, pendingSharedId: id } }), true)) return;
+      const savingBook = bookRef.current;
+      syncLock.current = true;
+      setSyncBusy(true);
+      setSyncMessage("");
+      try {
+        await writeSharedOrder(active, id);
+        if (bookRef.current !== savingBook) {
+          setSyncMessage("The order reached shared history. The current draft was left open because it changed in another tab.");
+          return;
+        }
+        const reset = persistBook((previous) => edited
+          ? { ...previous, editing: null }
+          : { ...previous, draft: emptyDraft() }, true);
+        if (!reset) {
+          setSyncMessage("Order saved to shared history. Browser storage couldn't reset the calculator.");
+          return;
+        }
+        resetView();
+        setNotice({ message: edited ? "Shared order updated" : "Order saved to shared history" });
+        if (edited) setHistoryOpen(true);
+      } catch (error) {
+        setSyncMessage(error.code === "order-conflict" ? error.message : "Shared save failed. The order is still open. Check your connection and try again.");
+      } finally {
+        syncLock.current = false;
+        setSyncBusy(false);
+      }
+      return;
+    }
     if (!persistBook((previous) => saveOrder(previous), true)) return;
     resetView();
     setNotice(hasItems || edited ? { message: edited ? "Order changes saved" : "Order saved to history" } : null);
@@ -265,6 +322,7 @@ export default function Menu() {
   }
 
   function clearDraft() {
+    if (syncLock.current) return;
     const previous = bookRef.current.draft;
     if (!persistBook((current) => ({ ...current, draft: emptyDraft() }), true)) return;
     resetView();
@@ -283,6 +341,7 @@ export default function Menu() {
   }
 
   function editSavedOrder(order) {
+    if (syncLock.current) return;
     if (!persistBook((current) => ({ ...current, editing: { ...order, items: order.items.map((item) => ({ ...item })) } }), true)) return;
     resetView();
     setHistoryOpen(false);
@@ -291,6 +350,7 @@ export default function Menu() {
   }
 
   function cancelEdit() {
+    if (syncLock.current) return;
     if (!persistBook((current) => ({ ...current, editing: null }), true)) return;
     resetView();
     setHistoryOpen(true);
@@ -302,9 +362,55 @@ export default function Menu() {
     setCustomPrice("");
     setCustomChargeOpen(false);
     setOrderOpen(false);
+    setSyncMessage("");
     window.scrollTo(0, 0);
     if (window.matchMedia("(min-width: 881px)").matches) {
       searchRef.current && searchRef.current.focus();
+    }
+  }
+
+  function openHistory() {
+    setHistoryDate(localDate());
+    setSharedDay(businessDate());
+    setDeviceHistory(false);
+    setHistoryOpen(true);
+    setNotice(null);
+    setSyncMessage("");
+  }
+
+  async function changeSignIn(signOut = false) {
+    setSyncMessage("");
+    try {
+      if (signOut) await signOutOfOrders();
+      else await signInToOrders();
+    } catch (error) {
+      setSyncMessage(error.code === "auth/popup-blocked"
+        ? "Your browser blocked Google sign-in. Open Order Desk in Safari or Chrome and try again."
+        : "Google sign-in didn't finish. Try again with your approved account.");
+    }
+  }
+
+  async function importDeviceOrders() {
+    if (syncLock.current || shared.access !== "allowed") return;
+    const localOrders = bookRef.current.orders.filter((order) => !order.sharedImported && order.items.length);
+    syncLock.current = true;
+    setSyncBusy(true);
+    setSyncMessage("");
+    try {
+      for (const order of localOrders) {
+        await writeSharedOrder(order, `local-${order.id}`, true);
+        if (!persistBook((previous) => ({ ...previous, orders: previous.orders.map((entry) => entry.id === order.id ? { ...entry, sharedImported: true } : entry) }), true)) {
+          setSyncMessage("Orders already uploaded won't be duplicated. Try again after fixing browser storage.");
+          return;
+        }
+      }
+      setDeviceHistory(false);
+      setSyncMessage(`${localOrders.length} ${localOrders.length === 1 ? "order" : "orders"} added to shared history.`);
+    } catch {
+      setSyncMessage("Import stopped. Remaining device orders are still here. Try again when connected.");
+    } finally {
+      syncLock.current = false;
+      setSyncBusy(false);
     }
   }
 
@@ -316,7 +422,7 @@ export default function Menu() {
   return (
     <div className="order-desk-app">
       <Header
-        onHistory={() => { setHistoryDate(localDate()); setHistoryOpen(true); setNotice(null); }}
+        onHistory={openHistory}
         onNewOrder={startNewOrder}
         editing={Boolean(book.editing)}
       />
@@ -447,7 +553,7 @@ export default function Menu() {
             <div>
               <p>{book.editing ? "Editing saved order" : "Current order"}</p>
               <h2>{itemCount ? `${itemCount} ${itemCount === 1 ? "item" : "items"}` : "No items yet"}</h2>
-              <span>{book.editing ? `Saved ${new Date(activeOrder.savedAt).toLocaleDateString()} · ${timestampLabel(activeOrder.savedAt)}` : `Started ${startedLabel}`}</span>
+              <span>{book.editing ? (activeOrder.shared ? `Saved ${businessDate(activeOrder.savedAt)} · ${businessTime(activeOrder.savedAt)}` : `Saved ${new Date(activeOrder.savedAt).toLocaleDateString()} · ${timestampLabel(activeOrder.savedAt)}`) : `Started ${startedLabel}`}</span>
             </div>
             <button type="button" className="close-order" onClick={() => setOrderOpen(false)} aria-label="Back to menu">
               ‹ Menu
@@ -456,8 +562,8 @@ export default function Menu() {
 
           <div className="order-scrollable">
             <div className="customer-fields">
-              <label><span>Customer name</span><input value={activeOrder.name || ""} placeholder="Name (optional)" autoComplete="off" onChange={(event) => updateField("name", event.target.value)} /></label>
-              <label><span>Phone number</span><input type="tel" value={activeOrder.phone || ""} placeholder="Phone (optional)" autoComplete="off" onChange={(event) => updateField("phone", event.target.value)} /></label>
+              <label><span>Customer name</span><input maxLength={120} value={activeOrder.name || ""} placeholder="Name (optional)" autoComplete="off" onChange={(event) => updateField("name", event.target.value)} /></label>
+              <label><span>Phone number</span><input type="tel" maxLength={40} value={activeOrder.phone || ""} placeholder="Phone (optional)" autoComplete="off" onChange={(event) => updateField("phone", event.target.value)} /></label>
             </div>
             <div className="order-lines">
               {orderItems.length ? (
@@ -524,12 +630,13 @@ export default function Menu() {
 
           <div className="order-actions">
             <button type="button" className="add-more-dishes" onClick={() => setOrderOpen(false)}>Add dishes</button>
-            <button type="button" className="new-order" onClick={startNewOrder}>
-              {book.editing ? "Save changes" : "New order"}
-              {!book.editing && itemCount > 0 && <small>Save &amp; start fresh</small>}
+            <button type="button" className="new-order" onClick={startNewOrder} disabled={syncBusy}>
+              {syncBusy ? "Saving…" : book.editing ? "Save changes" : "New order"}
+              {!syncBusy && !book.editing && itemCount > 0 && <small>{sharedOrdersEnabled ? (shared.access === "allowed" ? "Save to shared history" : "Save on this device") : "Save & start fresh"}</small>}
             </button>
           </div>
           {storageError && <div className="storage-error" role="alert">{storageError}</div>}
+          {syncMessage && <div className="storage-error" role="alert">{syncMessage}</div>}
           {book.editing && <button className="cancel-edit" type="button" onClick={cancelEdit}>Cancel edit</button>}
         </aside>
       </main>
@@ -539,7 +646,15 @@ export default function Menu() {
         <strong>{formatCurrency(totals.total)}</strong>
         <em>Review order →</em>
       </button>
-      {historyOpen && <OrderHistory orders={book.orders} date={historyDate} onDateChange={setHistoryDate} notice={storageError || notice?.message} onClose={() => { setHistoryOpen(false); setNotice(null); }} onOpen={editSavedOrder} />}
+      {historyOpen && <OrderHistory
+        orders={shared.access === "allowed" && !deviceHistory ? shared.history?.orders || [] : book.orders}
+        date={shared.access === "allowed" && !deviceHistory ? sharedDay : historyDate}
+        onDateChange={shared.access === "allowed" && !deviceHistory ? setSharedDay : setHistoryDate}
+        notice={storageError || syncMessage || notice?.message}
+        onClose={() => { setHistoryOpen(false); setNotice(null); setSyncMessage(""); }}
+        onOpen={editSavedOrder}
+        shared={sharedOrdersEnabled ? { ...shared, deviceHistory, setDeviceHistory, syncBusy, localCount: book.orders.filter((order) => !order.sharedImported && order.items.length).length, changeSignIn, importDeviceOrders } : null}
+      />}
     </div>
   );
 }
