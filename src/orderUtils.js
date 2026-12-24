@@ -1,4 +1,4 @@
-export const TAX_RATE = 0.09;
+export const TAX_RATE = 0.0975;
 
 export function parsePrice(value) {
   if (typeof value === "number") return Number.isFinite(value) ? value : 0;

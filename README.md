@@ -20,7 +20,7 @@ npm start
 - Add an optional customer note or custom charge.
 - The current order and its start time are automatically saved in local
   browser storage and restored after a refresh.
-- Totals include the configured 9% tax rate.
+- Totals include the configured 9.75% tax rate.
 - Use **New order** to clear the current order after confirmation.
 - Use **Print receipt** for a clean order-only print layout.
 

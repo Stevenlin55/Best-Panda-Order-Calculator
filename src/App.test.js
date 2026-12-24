@@ -5,10 +5,10 @@ test("parses Firebase menu prices", () => {
   expect(parsePrice("$15.99")).toBe(15.99);
 });
 
-test("calculates a 9 percent taxed order", () => {
+test("calculates a 9.75 percent taxed order", () => {
   expect(
     calculateTotals([{ id: "a", price: 10, quantity: 2 }])
-  ).toEqual({ subtotal: 20, tax: 1.8, total: 21.8 });
+  ).toEqual({ subtotal: 20, tax: 1.95, total: 21.95 });
 });
 
 test("adds, updates, and removes an order item", () => {
@@ -20,8 +20,9 @@ test("adds, updates, and removes an order item", () => {
 });
 
 test("calculates tax in cents at half-cent boundaries", () => {
-  expect(calculateTotals([{ price: 12.5, quantity: 1 }])).toEqual({ subtotal: 12.5, tax: 1.13, total: 13.63 });
-  expect(calculateTotals([{ price: 2.25, quantity: 3 }, { price: 15.99, quantity: 2 }, { price: 1.99, quantity: 1 }])).toEqual({ subtotal: 40.72, tax: 3.66, total: 44.38 });
+  expect(calculateTotals([{ price: 2, quantity: 1 }])).toEqual({ subtotal: 2, tax: 0.2, total: 2.2 });
+  expect(calculateTotals([{ price: 2.25, quantity: 3 }, { price: 15.99, quantity: 2 }, { price: 1.99, quantity: 1 }])).toEqual({ subtotal: 40.72, tax: 3.97, total: 44.69 });
+  expect(calculateTotals([{ price: 15.99, quantity: 1 }])).toEqual({ subtotal: 15.99, tax: 1.56, total: 17.55 });
 });
 
 test("uses the printed menu codes for split portions and different meal sizes", () => {
