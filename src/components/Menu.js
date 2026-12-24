@@ -4,7 +4,7 @@ import Header from "./Header";
 import CategoryPicker from "./CategoryPicker";
 import OrderHistory from "./OrderHistory";
 import useSharedOrders from "../useSharedOrders";
-import { businessDate, businessTime, newSharedOrderId, sharedOrdersEnabled, signInToOrders, signOutOfOrders, writeSharedOrder } from "../sharedOrders";
+import { businessDate, businessTime, getTeamLink, newSharedOrderId, writeSharedOrder } from "../sharedOrders";
 import { emptyDraft, loadOrderBook, localDate, ORDER_BOOK_KEY, saveOrder, timestampLabel } from "../orderBook";
 import { CATEGORY_NAMES, matchesMenuSearch, menuNumber } from "../menuConfig";
 import {
@@ -55,6 +55,8 @@ function QuantityControl({ item, quantity, onChange, onStep, compact = false }) 
 }
 
 export default function Menu() {
+  const [teamLink, setTeamLink] = useState(() => getTeamLink(window.location.hash));
+  const { deskId } = teamLink;
   const [initial] = useState(() => {
     try { return { book: loadOrderBook(), stored: localStorage.getItem(ORDER_BOOK_KEY), error: "" }; }
     catch (error) {
@@ -69,7 +71,8 @@ export default function Menu() {
   const [historyDate, setHistoryDate] = useState(() => localDate(initial.book.editing?.savedAt || Date.now()));
   const [sharedDay, setSharedDay] = useState(businessDate);
   const [deviceHistory, setDeviceHistory] = useState(false);
-  const shared = useSharedOrders(sharedDay, historyOpen && !deviceHistory);
+  const shared = useSharedOrders(deskId, sharedDay, historyOpen && !deviceHistory);
+  const sharedView = Boolean(deskId) && !deviceHistory;
   const [syncMessage, setSyncMessage] = useState("");
   const [syncBusy, setSyncBusy] = useState(false);
   const syncLock = useRef(false);
@@ -85,6 +88,12 @@ export default function Menu() {
   const [customPrice, setCustomPrice] = useState("");
   const [customChargeOpen, setCustomChargeOpen] = useState(false);
   const searchRef = useRef(null);
+
+  useEffect(() => {
+    const refreshLink = () => setTeamLink(getTeamLink(window.location.hash));
+    window.addEventListener("hashchange", refreshLink);
+    return () => window.removeEventListener("hashchange", refreshLink);
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -278,36 +287,44 @@ export default function Menu() {
     const edited = Boolean(current.editing);
     const active = current.editing || current.draft;
     const hasItems = active.items.length > 0;
-    if ((active.shared || active.pendingSharedId) && shared.access !== "allowed") {
-      setHistoryOpen(true);
-      setSyncMessage("Sign in to save changes to this shared order.");
+    if (hasItems && !edited && teamLink.invalid) {
+      setSyncMessage("The team link is incomplete. Open the full link before saving.");
       return;
     }
-    if (active.shared || (!edited && hasItems && shared.access === "allowed")) {
-      const id = active.id || active.pendingSharedId || newSharedOrderId();
-      if (!edited && !active.pendingSharedId && !persistBook((previous) => ({ ...previous, draft: { ...previous.draft, pendingSharedId: id } }), true)) return;
+    if ((active.sharedDeskId || active.pendingSharedDeskId) && (active.sharedDeskId || active.pendingSharedDeskId) !== deskId) {
+      setSyncMessage("Open the team link you started with to save this order.");
+      return;
+    }
+    if (deskId && (active.shared || (!edited && hasItems))) {
+      const id = active.id || active.pendingSharedId || newSharedOrderId(deskId);
+      if (!edited && !active.pendingSharedId && !persistBook((previous) => ({
+        ...previous,
+        draft: { ...previous.draft, pendingSharedId: id, pendingSharedDeskId: deskId },
+      }), true)) return;
       const savingBook = bookRef.current;
       syncLock.current = true;
       setSyncBusy(true);
       setSyncMessage("");
       try {
-        await writeSharedOrder(active, id);
+        await writeSharedOrder(deskId, active, id);
         if (bookRef.current !== savingBook) {
           setSyncMessage("The order reached shared history. The current draft was left open because it changed in another tab.");
           return;
         }
         const reset = persistBook((previous) => edited
           ? { ...previous, editing: null }
-          : { ...previous, draft: emptyDraft() }, true);
+          : { ...previous, draft: emptyDraft() });
         if (!reset) {
-          setSyncMessage("Order saved to shared history. Browser storage couldn't reset the calculator.");
+          setSyncMessage("Order saved to shared history. The calculator changed in another tab.");
           return;
         }
         resetView();
         setNotice({ message: edited ? "Shared order updated" : "Order saved to shared history" });
         if (edited) setHistoryOpen(true);
       } catch (error) {
-        setSyncMessage(error.code === "order-conflict" ? error.message : "Shared save failed. The order is still open. Check your connection and try again.");
+        setSyncMessage(error.code === "order-conflict" ? error.message : error.code === "permission-denied"
+          ? "This team link is no longer active. The order is still open."
+          : "Shared save failed. The order is still open. Check your connection and try again.");
       } finally {
         syncLock.current = false;
         setSyncBusy(false);
@@ -342,7 +359,10 @@ export default function Menu() {
 
   function editSavedOrder(order) {
     if (syncLock.current) return;
-    if (!persistBook((current) => ({ ...current, editing: { ...order, items: order.items.map((item) => ({ ...item })) } }), true)) return;
+    if (!persistBook((current) => ({
+      ...current,
+      editing: { ...order, ...(order.shared ? { sharedDeskId: deskId } : {}), items: order.items.map((item) => ({ ...item })) },
+    }), true)) return;
     resetView();
     setHistoryOpen(false);
     setOrderOpen(true);
@@ -378,27 +398,15 @@ export default function Menu() {
     setSyncMessage("");
   }
 
-  async function changeSignIn(signOut = false) {
-    setSyncMessage("");
-    try {
-      if (signOut) await signOutOfOrders();
-      else await signInToOrders();
-    } catch (error) {
-      setSyncMessage(error.code === "auth/popup-blocked"
-        ? "Your browser blocked Google sign-in. Open Order Desk in Safari or Chrome and try again."
-        : "Google sign-in didn't finish. Try again with your approved account.");
-    }
-  }
-
   async function importDeviceOrders() {
-    if (syncLock.current || shared.access !== "allowed") return;
+    if (syncLock.current || !deskId) return;
     const localOrders = bookRef.current.orders.filter((order) => !order.sharedImported && order.items.length);
     syncLock.current = true;
     setSyncBusy(true);
     setSyncMessage("");
     try {
       for (const order of localOrders) {
-        await writeSharedOrder(order, `local-${order.id}`, true);
+        await writeSharedOrder(deskId, order, `local-${order.id}`, true);
         if (!persistBook((previous) => ({ ...previous, orders: previous.orders.map((entry) => entry.id === order.id ? { ...entry, sharedImported: true } : entry) }), true)) {
           setSyncMessage("Orders already uploaded won't be duplicated. Try again after fixing browser storage.");
           return;
@@ -425,13 +433,14 @@ export default function Menu() {
         onHistory={openHistory}
         onNewOrder={startNewOrder}
         editing={Boolean(book.editing)}
+        teamHash={deskId ? `#team=${deskId}` : ""}
       />
 
       <main className="workspace-shell">
         <section className="menu-workspace">
           <div className="workspace-heading">
             <div>
-              <p className="staff-kicker">Staff tool</p>
+              <p className="staff-kicker">{deskId ? "Shared order desk" : "Staff tool"}</p>
               <h1>Build an order</h1>
               <p>Search a dish or choose a category, then tap to add it.</p>
             </div>
@@ -474,6 +483,8 @@ export default function Menu() {
               )}
             </div>
             {storageError && <div className="storage-error" role="alert">{storageError}</div>}
+            {teamLink.invalid && <div className="storage-error" role="alert">This team link is incomplete. Open the full link to share orders.</div>}
+            {syncMessage && !orderOpen && !historyOpen && <div className="storage-error" role="alert">{syncMessage}</div>}
           </div>
 
           {loading && (
@@ -632,7 +643,7 @@ export default function Menu() {
             <button type="button" className="add-more-dishes" onClick={() => setOrderOpen(false)}>Add dishes</button>
             <button type="button" className="new-order" onClick={startNewOrder} disabled={syncBusy}>
               {syncBusy ? "Saving…" : book.editing ? "Save changes" : "New order"}
-              {!syncBusy && !book.editing && itemCount > 0 && <small>{sharedOrdersEnabled ? (shared.access === "allowed" ? "Save to shared history" : "Save on this device") : "Save & start fresh"}</small>}
+              {!syncBusy && !book.editing && itemCount > 0 && <small>{deskId ? "Save to shared history" : "Save & start fresh"}</small>}
             </button>
           </div>
           {storageError && <div className="storage-error" role="alert">{storageError}</div>}
@@ -647,13 +658,13 @@ export default function Menu() {
         <em>Review order →</em>
       </button>
       {historyOpen && <OrderHistory
-        orders={shared.access === "allowed" && !deviceHistory ? shared.history?.orders || [] : book.orders}
-        date={shared.access === "allowed" && !deviceHistory ? sharedDay : historyDate}
-        onDateChange={shared.access === "allowed" && !deviceHistory ? setSharedDay : setHistoryDate}
+        orders={sharedView ? shared.history?.orders || [] : book.orders}
+        date={sharedView ? sharedDay : historyDate}
+        onDateChange={sharedView ? setSharedDay : setHistoryDate}
         notice={storageError || syncMessage || notice?.message}
         onClose={() => { setHistoryOpen(false); setNotice(null); setSyncMessage(""); }}
         onOpen={editSavedOrder}
-        shared={sharedOrdersEnabled ? { ...shared, deviceHistory, setDeviceHistory, syncBusy, localCount: book.orders.filter((order) => !order.sharedImported && order.items.length).length, changeSignIn, importDeviceOrders } : null}
+        shared={deskId ? { ...shared, deviceHistory, setDeviceHistory, syncBusy, hasLocalOrders: book.orders.length > 0, localCount: book.orders.filter((order) => !order.sharedImported && order.items.length).length, importDeviceOrders } : null}
       />}
     </div>
   );

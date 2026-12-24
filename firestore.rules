@@ -1,15 +1,9 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function googleAccount() {
-      return request.auth != null
-        && request.auth.token.firebase.sign_in_provider == 'google.com'
-        && request.auth.token.email_verified == true;
-    }
-
-    function orderDeskMember() {
-      return googleAccount()
-        && get(/databases/$(database)/documents/orderDeskMembers/$(request.auth.token.email)).data.active == true;
+    function activeTeamLink(deskId) {
+      return deskId.matches('[a-f0-9]{32}')
+        && get(/databases/$(database)/documents/orderDesks/$(deskId)).data.active == true;
     }
 
     function validOrder(data) {
@@ -24,18 +18,16 @@ service cloud.firestore {
         && data.revision is int;
     }
 
-    match /orderDeskMembers/{email} {
-      allow get: if googleAccount() && request.auth.token.email == email;
-    }
-
-    match /staffOrders/{orderId} {
-      allow read: if orderDeskMember();
-      allow create: if orderDeskMember() && validOrder(request.resource.data)
+    // The parent document is managed in Firebase and cannot be read or changed by clients.
+    match /orderDesks/{deskId}/orders/{orderId} {
+      allow get: if activeTeamLink(deskId);
+      allow list: if activeTeamLink(deskId);
+      allow create: if activeTeamLink(deskId) && validOrder(request.resource.data)
         && request.resource.data.items.size() > 0
         && request.resource.data.revision == 1
         && (request.resource.data.savedAt == request.time
           || (orderId.matches('local-.*') && request.resource.data.savedAt <= request.time));
-      allow update: if orderDeskMember() && validOrder(request.resource.data)
+      allow update: if activeTeamLink(deskId) && validOrder(request.resource.data)
         && request.resource.data.savedAt == resource.data.savedAt
         && request.resource.data.revision == resource.data.revision + 1;
     }

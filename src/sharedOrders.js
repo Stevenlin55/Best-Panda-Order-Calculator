@@ -1,8 +1,6 @@
 import firebase from "firebase/app";
-import "firebase/auth";
 import db from "./components/firebase";
 
-export const sharedOrdersEnabled = process.env.REACT_APP_SHARED_ORDERS === "true";
 export const businessTimeZone = "America/Chicago";
 
 const dayFormatter = new Intl.DateTimeFormat("en-CA", { timeZone: businessTimeZone, year: "numeric", month: "2-digit", day: "2-digit" });
@@ -28,29 +26,21 @@ export function businessTime(timestamp) {
   return clockFormatter.format(timestamp);
 }
 
-export function watchSession(onUser) {
-  return firebase.auth().onAuthStateChanged(onUser);
+export function getTeamLink(hash) {
+  const deskId = new URLSearchParams(hash.slice(1)).get("team");
+  if (deskId === null) return { deskId: null, invalid: false };
+  return /^[a-f0-9]{32}$/.test(deskId)
+    ? { deskId, invalid: false }
+    : { deskId: null, invalid: true };
 }
 
-export function signInToOrders() {
-  const provider = new firebase.auth.GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: "select_account" });
-  return firebase.auth().signInWithPopup(provider);
+function ordersCollection(deskId) {
+  return db.collection("orderDesks").doc(deskId).collection("orders");
 }
 
-export function signOutOfOrders() {
-  return firebase.auth().signOut();
-}
-
-export async function hasOrderAccess(user) {
-  if (!user.email || !user.emailVerified) return false;
-  const member = await db.collection("orderDeskMembers").doc(user.email).get({ source: "server" });
-  return member.exists && member.data().active === true;
-}
-
-export function watchSavedOrders(day, onOrders, onError) {
+export function watchSavedOrders(deskId, day, onOrders, onError) {
   const [start, end] = businessDayBounds(day);
-  return db.collection("staffOrders").where("savedAt", ">=", start).where("savedAt", "<", end)
+  return ordersCollection(deskId).where("savedAt", ">=", start).where("savedAt", "<", end)
     .orderBy("savedAt", "desc").onSnapshot({ includeMetadataChanges: true }, (snapshot) => {
       const orders = snapshot.docs.map((doc) => {
         const data = doc.data({ serverTimestamps: "estimate" });
@@ -60,12 +50,12 @@ export function watchSavedOrders(day, onOrders, onError) {
     }, onError);
 }
 
-export function newSharedOrderId() {
-  return db.collection("staffOrders").doc().id;
+export function newSharedOrderId(deskId) {
+  return ordersCollection(deskId).doc().id;
 }
 
-export function writeSharedOrder(order, id, imported = false) {
-  const ref = db.collection("staffOrders").doc(id);
+export function writeSharedOrder(deskId, order, id, imported = false) {
+  const ref = ordersCollection(deskId).doc(id);
   const fields = {
     name: (order.name || "").trim(),
     phone: (order.phone || "").trim(),

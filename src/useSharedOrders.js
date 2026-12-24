@@ -1,43 +1,30 @@
 import { useEffect, useState } from "react";
-import { hasOrderAccess, sharedOrdersEnabled, watchSavedOrders, watchSession } from "./sharedOrders";
+import { watchSavedOrders } from "./sharedOrders";
 
-export default function useSharedOrders(day, open) {
-  const [access, setAccess] = useState(sharedOrdersEnabled ? "checking" : "disabled");
+export default function useSharedOrders(deskId, day, open) {
   const [history, setHistory] = useState(null);
-  const [error, setError] = useState("");
+  const [failure, setFailure] = useState(null);
 
   useEffect(() => {
-    if (!sharedOrdersEnabled) return;
-    let check = 0;
-    const unsubscribe = watchSession(async (user) => {
-      const current = ++check;
-      setHistory(null);
-      if (!user) {
-        setAccess("signed-out");
-        return;
-      }
-      setAccess("checking");
-      try {
-        const allowed = await hasOrderAccess(user);
-        if (current === check) setAccess(allowed ? "allowed" : "denied");
-      } catch {
-        if (current === check) setAccess("unavailable");
-      }
-    });
-    return () => { check++; unsubscribe(); };
-  }, []);
-
-  useEffect(() => {
-    if (access !== "allowed" || !open) return;
-    setError("");
+    if (!deskId || !open) return;
+    setFailure(null);
     setHistory(null);
-    return watchSavedOrders(day, (orders, fromCache) => {
-      setHistory({ day, orders, fromCache });
-    }, () => {
+    return watchSavedOrders(deskId, day, (orders, fromCache) => {
+      setHistory({ deskId, day, orders, fromCache });
+    }, (error) => {
       setHistory(null);
-      setError("Shared history couldn't load. Check your connection or sign in again.");
+      setFailure({
+        deskId,
+        day,
+        message: error.code === "permission-denied"
+          ? "This team link is no longer active. Check that you opened the latest link."
+          : "Shared history couldn't load. Check your connection and reopen History.",
+      });
     });
-  }, [access, day, open]);
+  }, [deskId, day, open]);
 
-  return { access, history: access === "allowed" && history?.day === day ? history : null, error };
+  return {
+    history: open && history?.deskId === deskId && history?.day === day ? history : null,
+    error: open && failure?.deskId === deskId && failure?.day === day ? failure.message : "",
+  };
 }

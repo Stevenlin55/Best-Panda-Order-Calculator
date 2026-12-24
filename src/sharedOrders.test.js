@@ -1,4 +1,11 @@
-import { businessDate, businessDayBounds } from "./sharedOrders";
+import { businessDate, businessDayBounds, getTeamLink } from "./sharedOrders";
+
+test("enters shared mode only when the full team link is present", () => {
+  const deskId = "0123456789abcdef0123456789abcdef";
+  expect(getTeamLink(`#team=${deskId}`)).toEqual({ deskId, invalid: false });
+  expect(getTeamLink("")).toEqual({ deskId: null, invalid: false });
+  expect(getTeamLink("#team=short")).toEqual({ deskId: null, invalid: true });
+});
 
 test("uses the restaurant's Central calendar day on every phone", () => {
   expect(businessDate(Date.parse("2026-01-02T05:59:59Z"))).toBe("2026-01-01");

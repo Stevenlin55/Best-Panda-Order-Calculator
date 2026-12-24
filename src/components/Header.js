@@ -1,7 +1,7 @@
 import React from "react";
 import logo from "./panda.png";
 
-export default function Header({ onHistory, onNewOrder, editing }) {
+export default function Header({ onHistory, onNewOrder, editing, teamHash }) {
   return (
     <header className="desk-header">
       <div className="desk-header-inner">
@@ -15,7 +15,7 @@ export default function Header({ onHistory, onNewOrder, editing }) {
 
         <div className="desk-status">
           <button type="button" className="header-price-link" onClick={onHistory} disabled={editing}>History</button>
-          <a href="/admin/menu" className="header-price-link" aria-label="Edit menu prices">
+          <a href={`/admin/menu${teamHash || ""}`} className="header-price-link" aria-label="Edit menu prices">
             <span>Prices</span>
             <b aria-hidden="true">$</b>
           </a>
