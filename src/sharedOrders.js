@@ -54,6 +54,20 @@ export function newSharedOrderId(deskId) {
   return ordersCollection(deskId).doc().id;
 }
 
+export function deleteSharedOrder(deskId, order) {
+  const ref = ordersCollection(deskId).doc(order.id);
+  return db.runTransaction(async (transaction) => {
+    const existing = await transaction.get(ref);
+    if (!existing.exists) return;
+    if (existing.data().revision !== order.revision) {
+      const error = new Error("This order changed on another phone. Check the latest version before deleting it.");
+      error.code = "order-conflict";
+      throw error;
+    }
+    transaction.delete(ref);
+  });
+}
+
 export function writeSharedOrder(deskId, order, id, imported = false) {
   const ref = ordersCollection(deskId).doc(id);
   const fields = {
