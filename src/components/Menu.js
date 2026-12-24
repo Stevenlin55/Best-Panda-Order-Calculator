@@ -2,49 +2,16 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import db from "./firebase";
 import Header from "./Header";
 import CategoryPicker from "./CategoryPicker";
+import OrderHistory from "./OrderHistory";
+import { emptyDraft, loadOrderBook, localDate, ORDER_BOOK_KEY, saveOrder, timestampLabel } from "../orderBook";
 import { CATEGORY_NAMES, matchesMenuSearch, menuNumber } from "../menuConfig";
 import {
   calculateTotals,
   formatCurrency,
   parsePrice,
   setOrderItemQuantity,
-  TAX_RATE,
 } from "../orderUtils";
 import "../styles.css";
-
-const STORAGE_KEY = "bestPandaOrderDeskV4";
-function loadInitialOrder() {
-  try {
-    const current = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (current && Array.isArray(current.items)) {
-      return current;
-    }
-
-    const legacy = JSON.parse(
-      sessionStorage.getItem("currentOrder") ||
-        sessionStorage.getItem("savedOrder") ||
-        "null"
-    );
-    if (Array.isArray(legacy) && legacy.length) {
-      return {
-        items: legacy.map((item, index) => ({
-          id: `legacy-${item.name}-${index}`,
-          name: item.name,
-          price: parsePrice(item.price),
-          quantity: Number(item.quantity) || 1,
-          category: item.name === "Extra" ? "Custom" : "Saved order",
-          custom: item.name === "Extra",
-        })),
-        note: "",
-        startedAt: Date.now(),
-      };
-    }
-  } catch (error) {
-    // A corrupt saved order should never prevent the calculator from opening.
-  }
-
-  return { items: [], note: "", startedAt: Date.now() };
-}
 
 function QuantityControl({ item, quantity, onChange, onStep, compact = false }) {
   const [draft, setDraft] = useState(null);
@@ -86,17 +53,27 @@ function QuantityControl({ item, quantity, onChange, onStep, compact = false }) 
 }
 
 export default function Menu() {
-  const initialOrder = useMemo(loadInitialOrder, []);
+  const [initial] = useState(() => {
+    try { return { book: loadOrderBook(), stored: localStorage.getItem(ORDER_BOOK_KEY), error: "" }; }
+    catch (error) {
+      return { book: { draft: emptyDraft(), orders: [], editing: null }, error: "Order history could not be opened. Your browser storage is unavailable or damaged." };
+    }
+  });
+  const [book, setBook] = useState(initial.book);
+  const bookRef = useRef(initial.book);
+  const persistedBookRef = useRef(initial.stored || null);
+  const [storageError, setStorageError] = useState(initial.error);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyDate, setHistoryDate] = useState(() => localDate(initial.book.editing?.savedAt || Date.now()));
+  const [notice, setNotice] = useState(null);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState("All");
-  const [orderItems, setOrderItems] = useState(initialOrder.items);
-  const [orderNote, setOrderNote] = useState(initialOrder.note || "");
-  const [startedAt, setStartedAt] = useState(initialOrder.startedAt || Date.now());
-  const [orderOpen, setOrderOpen] = useState(false);
-  const [confirmNewOrder, setConfirmNewOrder] = useState(false);
+  const activeOrder = book.editing || book.draft;
+  const { items: orderItems, startedAt } = activeOrder;
+  const [orderOpen, setOrderOpen] = useState(Boolean(initial.book.editing));
   const [customName, setCustomName] = useState("");
   const [customPrice, setCustomPrice] = useState("");
   const searchRef = useRef(null);
@@ -141,19 +118,66 @@ export default function Menu() {
     return () => { mounted = false; };
   }, []);
 
-  useEffect(() => {
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({ items: orderItems, note: orderNote, startedAt })
-    );
-  }, [orderItems, orderNote, startedAt]);
+  function persistBook(update, requireStorage = false) {
+    const next = update(bookRef.current);
+    try {
+      if (initial.error) throw new Error(initial.error);
+      const stored = localStorage.getItem(ORDER_BOOK_KEY);
+      if (stored && stored !== persistedBookRef.current) {
+        const latest = loadOrderBook();
+        bookRef.current = latest;
+        persistedBookRef.current = stored;
+        setBook(latest);
+        setNotice({ message: "Orders updated in another tab. Please try again." });
+        return false;
+      }
+      const serialized = JSON.stringify(next);
+      localStorage.setItem(ORDER_BOOK_KEY, serialized);
+      persistedBookRef.current = serialized;
+      setStorageError("");
+    } catch (error) {
+      setStorageError("Unable to save on this device. Free browser storage or check its settings and try again.");
+      if (requireStorage) return false;
+    }
+    bookRef.current = next;
+    setBook(next);
+    return true;
+  }
+
+  function updateActive(update) {
+    setNotice(null);
+    persistBook((current) => {
+      const key = current.editing ? "editing" : "draft";
+      return { ...current, [key]: update(current[key]) };
+    });
+  }
+
+  function updateField(field, value) {
+    updateActive((order) => ({ ...order, [field]: value }));
+  }
 
   useEffect(() => {
-    if (!orderOpen && !confirmNewOrder) return;
+    function syncStorage(event) {
+      if (event.key !== ORDER_BOOK_KEY || !event.newValue) return;
+      try {
+        const next = JSON.parse(event.newValue);
+        if (!Array.isArray(next.orders) || !Array.isArray(next.draft?.items)) return;
+        bookRef.current = next;
+        persistedBookRef.current = event.newValue;
+        setBook(next);
+        setNotice(null);
+      } catch (error) { /* Preserve the last readable state. */ }
+    }
+    window.addEventListener("storage", syncStorage);
+    return () => window.removeEventListener("storage", syncStorage);
+  }, []);
+
+  useEffect(() => {
+    if (!orderOpen && !historyOpen) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => { document.body.style.overflow = previous; };
-  }, [orderOpen, confirmNewOrder]);
+  }, [orderOpen, historyOpen]);
 
   useEffect(() => {
     function handleShortcut(event) {
@@ -163,14 +187,14 @@ export default function Menu() {
         searchRef.current && searchRef.current.focus();
       }
       if (event.key === "Escape") {
-        if (confirmNewOrder) setConfirmNewOrder(false);
+        if (historyOpen) setHistoryOpen(false);
         else if (orderOpen) setOrderOpen(false);
         else if (search) setSearch("");
       }
     }
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, [orderOpen, search, confirmNewOrder]);
+  }, [orderOpen, search, historyOpen]);
 
   const allItems = useMemo(
     () => categories.flatMap((category) => category.items),
@@ -180,7 +204,7 @@ export default function Menu() {
     () => Object.fromEntries(orderItems.map((item) => [item.id, item.quantity])),
     [orderItems]
   );
-  const totals = useMemo(() => calculateTotals(orderItems), [orderItems]);
+  const totals = useMemo(() => calculateTotals(orderItems, activeOrder.taxRate), [orderItems, activeOrder.taxRate]);
   const itemCount = orderItems.reduce(
     (sum, item) => sum + Number(item.quantity || 0),
     0
@@ -197,13 +221,13 @@ export default function Menu() {
   }, [activeCategory, allItems, quantityById, search]);
 
   function updateQuantity(item, quantity) {
-    setOrderItems((items) => setOrderItemQuantity(items, item, quantity));
+    updateActive((order) => ({ ...order, items: setOrderItemQuantity(order.items, item, quantity) }));
   }
 
   function stepQuantity(item, delta) {
-    setOrderItems((items) => {
-      const quantity = items.find((entry) => entry.id === item.id)?.quantity || 0;
-      return setOrderItemQuantity(items, item, Number(quantity) + delta);
+    updateActive((order) => {
+      const quantity = order.items.find((entry) => entry.id === item.id)?.quantity || 0;
+      return { ...order, items: setOrderItemQuantity(order.items, item, Number(quantity) + delta) };
     });
   }
 
@@ -224,28 +248,60 @@ export default function Menu() {
       price,
       custom: true,
     };
-    setOrderItems((items) => setOrderItemQuantity(items, item, 1));
+    updateQuantity(item, 1);
     setCustomName("");
     setCustomPrice("");
   }
 
   function startNewOrder() {
-    if (orderItems.length || orderNote) setConfirmNewOrder(true);
-    else clearOrder();
+    const current = bookRef.current;
+    const edited = Boolean(current.editing);
+    const hasItems = (current.editing || current.draft).items.length > 0;
+    if (!persistBook((previous) => saveOrder(previous), true)) return;
+    resetView();
+    setNotice(hasItems || edited ? { message: edited ? "Order changes saved" : "Order saved to history" } : null);
+    if (edited) setHistoryOpen(true);
+    else setHistoryDate(localDate());
   }
 
-  function clearOrder() {
-    setOrderItems([]);
-    setOrderNote("");
-    setStartedAt(Date.now());
+  function clearDraft() {
+    const previous = bookRef.current.draft;
+    if (!persistBook((current) => ({ ...current, draft: emptyDraft() }), true)) return;
+    resetView();
+    setNotice({ message: "Order cleared", cleared: previous });
+  }
+
+  function undoClear() {
+    const cleared = notice?.cleared;
+    if (!cleared) return;
+    const draft = bookRef.current.draft;
+    if (draft.items.length || draft.name || draft.phone || draft.note || draft.requestedTime) {
+      setNotice({ message: "Current order already has changes" });
+      return;
+    }
+    if (persistBook((current) => ({ ...current, draft: cleared }), true)) setNotice(null);
+  }
+
+  function editSavedOrder(order) {
+    if (!persistBook((current) => ({ ...current, editing: { ...order, items: order.items.map((item) => ({ ...item })) } }), true)) return;
+    resetView();
+    setHistoryOpen(false);
+    setOrderOpen(true);
+    setNotice(null);
+  }
+
+  function cancelEdit() {
+    if (!persistBook((current) => ({ ...current, editing: null }), true)) return;
+    resetView();
+    setHistoryOpen(true);
+  }
+
+  function resetView() {
     setActiveCategory("All");
     setSearch("");
     setCustomName("");
     setCustomPrice("");
-    setConfirmNewOrder(false);
     setOrderOpen(false);
-    sessionStorage.removeItem("currentOrder");
-    sessionStorage.removeItem("savedOrder");
     window.scrollTo(0, 0);
     if (window.matchMedia("(min-width: 881px)").matches) {
       searchRef.current && searchRef.current.focus();
@@ -260,10 +316,9 @@ export default function Menu() {
   return (
     <div className="order-desk-app">
       <Header
-        itemCount={itemCount}
-        total={formatCurrency(totals.total)}
-        onOpenOrder={() => setOrderOpen(true)}
+        onHistory={() => { setHistoryDate(localDate()); setHistoryOpen(true); setNotice(null); }}
         onNewOrder={startNewOrder}
+        editing={Boolean(book.editing)}
       />
 
       <main className="workspace-shell">
@@ -278,6 +333,7 @@ export default function Menu() {
           </div>
 
           <div className="menu-controls">
+            {book.editing && <div className="editing-banner">Editing saved order <button type="button" onClick={cancelEdit}>Cancel edit</button></div>}
             <label className="order-search">
               <span className="search-icon" aria-hidden="true">⌕</span>
               <span className="sr-only">Search menu</span>
@@ -301,6 +357,17 @@ export default function Menu() {
             </label>
 
             <CategoryPicker value={activeCategory} onChange={changeCategory} orderCount={itemCount} />
+            <div className="menu-order-tools">
+              <span role="status">{notice?.message || (book.editing ? "Changes update the saved order" : itemCount ? `${itemCount} in current order` : "Ready for a new order")}</span>
+              {book.editing ? (
+                <button type="button" onClick={startNewOrder}>Save changes</button>
+              ) : notice?.cleared ? (
+                <button type="button" onClick={undoClear}>Undo</button>
+              ) : (
+                <button type="button" className="clear-draft" onClick={clearDraft} disabled={!itemCount && !activeOrder.name && !activeOrder.phone && !activeOrder.note && !activeOrder.requestedTime}>Clear</button>
+              )}
+            </div>
+            {storageError && <div className="storage-error" role="alert">{storageError}</div>}
           </div>
 
           {loading && (
@@ -342,7 +409,7 @@ export default function Menu() {
                           <strong>{item.name}</strong>
                           {item.description && <em>{item.description}</em>}
                         </span>
-                        <span className="dish-price">{formatCurrency(item.price)}</span>
+                        <span className="dish-price">{formatCurrency(orderItems.find((entry) => entry.id === item.id)?.price ?? item.price)}</span>
                       </button>
                       {quantity > 0 ? (
                         <QuantityControl item={item} quantity={quantity} onChange={updateQuantity} onStep={stepQuantity} />
@@ -378,9 +445,9 @@ export default function Menu() {
         <aside className={`order-panel ${orderOpen ? "mobile-open" : ""}`} aria-label="Current order">
           <div className="order-panel-header">
             <div>
-              <p>Current order</p>
+              <p>{book.editing ? "Editing saved order" : "Current order"}</p>
               <h2>{itemCount ? `${itemCount} ${itemCount === 1 ? "item" : "items"}` : "No items yet"}</h2>
-              <span>Started {startedLabel}</span>
+              <span>{book.editing ? `Saved ${new Date(activeOrder.savedAt).toLocaleDateString()} · ${timestampLabel(activeOrder.savedAt)}` : `Started ${startedLabel}`}</span>
             </div>
             <button type="button" className="close-order" onClick={() => setOrderOpen(false)} aria-label="Back to menu">
               ‹ Menu
@@ -388,6 +455,11 @@ export default function Menu() {
           </div>
 
           <div className="order-scrollable">
+            <div className="customer-fields">
+              <label><span>Customer name</span><input value={activeOrder.name || ""} placeholder="Name (optional)" autoComplete="off" onChange={(event) => updateField("name", event.target.value)} /></label>
+              <label><span>Phone number</span><input type="tel" value={activeOrder.phone || ""} placeholder="Phone (optional)" autoComplete="off" onChange={(event) => updateField("phone", event.target.value)} /></label>
+              <label className="requested-time"><span>Requested time (optional)</span><input type="datetime-local" value={activeOrder.requestedTime || ""} onChange={(event) => updateField("requestedTime", event.target.value)} /></label>
+            </div>
             <div className="order-lines">
               {orderItems.length ? (
                 orderItems.map((item) => (
@@ -421,11 +493,11 @@ export default function Menu() {
             </div>
 
             <label className="order-note">
-              <span>Customer / order note (optional)</span>
+              <span>Order note (optional)</span>
               <input
-                value={orderNote}
-                onChange={(event) => setOrderNote(event.target.value)}
-                placeholder="Name, phone, or special note"
+                value={activeOrder.note || ""}
+                onChange={(event) => updateField("note", event.target.value)}
+                placeholder="Special instructions"
               />
             </label>
 
@@ -456,24 +528,23 @@ export default function Menu() {
                 <button type="submit" disabled={Number(customPrice) <= 0 || !Number.isFinite(Number(customPrice))}>Add</button>
               </div>
             </form>
-            <button type="button" className="mobile-print" onClick={() => window.print()} disabled={!orderItems.length}>Print receipt</button>
           </div>
 
           <div className="totals-card">
             <div><span>Subtotal</span><strong>{formatCurrency(totals.subtotal)}</strong></div>
-            <div><span>Tax ({Number((TAX_RATE * 100).toFixed(2))}%)</span><strong>{formatCurrency(totals.tax)}</strong></div>
+            <div><span>Tax ({Number((activeOrder.taxRate * 100).toFixed(2))}%)</span><strong>{formatCurrency(totals.tax)}</strong></div>
             <div className="grand-total"><span>Total</span><strong>{formatCurrency(totals.total)}</strong></div>
           </div>
 
           <div className="order-actions">
-            <button type="button" className="print-order" onClick={() => window.print()} disabled={!orderItems.length}>
-              Print receipt
-            </button>
             <button type="button" className="add-more-dishes" onClick={() => setOrderOpen(false)}>Add dishes</button>
             <button type="button" className="new-order" onClick={startNewOrder}>
-              New order
+              {book.editing ? "Save changes" : "New order"}
+              {!book.editing && itemCount > 0 && <small>Save &amp; start fresh</small>}
             </button>
           </div>
+          {storageError && <div className="storage-error" role="alert">{storageError}</div>}
+          {book.editing && <button className="cancel-edit" type="button" onClick={cancelEdit}>Cancel edit</button>}
         </aside>
       </main>
 
@@ -482,16 +553,7 @@ export default function Menu() {
         <strong>{formatCurrency(totals.total)}</strong>
         <em>Review order →</em>
       </button>
-      {confirmNewOrder && (
-        <div className="new-order-overlay">
-          <div className="new-order-dialog" role="dialog" aria-modal="true" aria-labelledby="new-order-title">
-            <h2 id="new-order-title">Start a new order?</h2>
-            <p>This will clear the current {itemCount}-item order ({formatCurrency(totals.total)}).</p>
-            <button type="button" className="keep-order" onClick={() => setConfirmNewOrder(false)}>Keep current order</button>
-            <button type="button" className="new-order" onClick={clearOrder}>Clear &amp; start new order</button>
-          </div>
-        </div>
-      )}
+      {historyOpen && <OrderHistory orders={book.orders} date={historyDate} onDateChange={setHistoryDate} notice={storageError || notice?.message} onClose={() => { setHistoryOpen(false); setNotice(null); }} onOpen={editSavedOrder} />}
     </div>
   );
 }

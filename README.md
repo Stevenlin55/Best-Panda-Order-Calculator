@@ -17,12 +17,16 @@ npm start
 
 - Search the complete menu or filter by category.
 - Tap a dish to add it and adjust quantities from either side of the screen.
-- Add an optional customer note or custom charge.
+- Add an optional customer name, phone number, requested time, note, or custom charge.
 - The current order and its start time are automatically saved in local
   browser storage and restored after a refresh.
 - Totals include the configured 9.75% tax rate.
-- Use **New order** to clear the current order after confirmation.
-- Use **Print receipt** for a clean order-only print layout.
+- Use **New order** to save the calculated order to history and immediately start fresh.
+- Use **Clear** to reset an unfinished order, with an Undo action.
+- Use **History** to find saved orders by date, name, or phone number and edit them. Edits preserve the original saved timestamp and existing item prices, and keep the unfinished order separate.
+
+Saved orders are stored locally in the browser on the same site and device.
+Clearing browser site data removes the saved history.
 
 The calculator reads menu data from Firestore but does not write orders back to
 Firestore.

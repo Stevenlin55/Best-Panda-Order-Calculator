@@ -1,7 +1,7 @@
 import React from "react";
 import logo from "./panda.png";
 
-export default function Header({ itemCount, total, onOpenOrder, onNewOrder }) {
+export default function Header({ onHistory, onNewOrder, editing }) {
   return (
     <header className="desk-header">
       <div className="desk-header-inner">
@@ -14,18 +14,12 @@ export default function Header({ itemCount, total, onOpenOrder, onNewOrder }) {
         </div>
 
         <div className="desk-status">
-          <span className="save-status"><i /> Autosaved locally</span>
+          <button type="button" className="header-price-link" onClick={onHistory} disabled={editing}>History</button>
           <a href="/admin/menu" className="header-price-link" aria-label="Edit menu prices">
             <span>Prices</span>
             <b aria-hidden="true">$</b>
           </a>
-          <button type="button" className="header-new-order" onClick={onNewOrder}>
-            New order
-          </button>
-          <button type="button" className="header-order-button" onClick={onOpenOrder}>
-            <span>{itemCount} {itemCount === 1 ? "item" : "items"}</span>
-            <strong>{total}</strong>
-          </button>
+          <button type="button" className="header-new-order" onClick={onNewOrder}>{editing ? "Save changes" : "New order"}</button>
         </div>
       </div>
     </header>
