@@ -588,6 +588,13 @@
     width: calc(100% - 24px);
   }
 
+  .price-admin-controls {
+    margin-right: -12px;
+    margin-left: -12px;
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
   .price-admin-intro {
     padding-top: 20px;
   }
