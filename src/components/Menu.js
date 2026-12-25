@@ -318,12 +318,17 @@ export default function Menu() {
     syncLock.current = true;
     setSyncBusy(true);
     try {
-      await writeSharedOrder(deskId, order, scanTarget.current.id);
+      const { id } = scanTarget.current;
+      await writeSharedOrder(deskId, order, id);
       setScanFile(null);
-      setNotice({ message: `Saved to History · ${formatCurrency(calculateTotals(order.items).total)}` });
+      openHistory();
+      setNotice({ message: `Order saved · ${formatCurrency(calculateTotals(order.items, order.taxRate).total)}`, savedId: id });
     } catch (error) {
       if (error.code === "order-conflict") throw error;
-      throw new Error("Couldn’t confirm the save. Check your connection and retry.");
+      if (error.code === "permission-denied") {
+        throw new Error("Firestore denied the save. Check the team link and try again.");
+      }
+      throw new Error("Couldn’t confirm the save. Check your connection and tap Retry save.");
     } finally {
       syncLock.current = false;
       setSyncBusy(false);
@@ -766,7 +771,8 @@ export default function Menu() {
         orders={sharedView ? shared.history?.orders || [] : book.orders}
         date={sharedView ? sharedDay : historyDate}
         onDateChange={sharedView ? setSharedDay : setHistoryDate}
-        notice={storageError || syncMessage || notice?.message}
+        notice={notice?.savedId ? notice.message : storageError || syncMessage || notice?.message}
+        savedId={notice?.savedId}
         onClose={() => { setHistoryOpen(false); setNotice(null); setSyncMessage(""); }}
         onOpen={editSavedOrder}
         onDelete={removeSavedOrder}

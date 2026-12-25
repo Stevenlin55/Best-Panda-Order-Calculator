@@ -168,7 +168,7 @@ export default function ScanOrder({ file, items, onSave, onClose }) {
       <button type="button" disabled={saving} onClick={onClose}>Cancel</button>
     </header>
     <div className="scan-body" ref={body}>
-      {error && <p role="alert" className="storage-error">{error}</p>}
+      {error && !rows.length && <p role="alert" className="storage-error">{error}</p>}
       {!rows.length && ticket && !reading && <>
         <p>Frame the handwritten dishes only. The app sends this crop to OpenAI to read the order.</p>
         <TicketFrame ticket={ticket} corners={corners} setCorners={setCorners} />
@@ -199,10 +199,11 @@ export default function ScanOrder({ file, items, onSave, onClose }) {
       </fieldset>}
     </div>
     <footer className="scan-actions">
+      {error && rows.length > 0 && <div role="alert" className="storage-error">{error}</div>}
       {total && <strong>Total with tax {formatCurrency(total.total)}</strong>}
       {!reading && remaining > 0 && <span>{remaining} {remaining === 1 ? "line needs" : "lines need"} a dish, quantity or size</span>}
       {rows.length ? <button type="button" disabled={!order || reading || saving} onClick={save}>
-        {saving ? "Saving…" : needsSizes ? "Confirm sizes & save" : "Confirm & save"}
+        {saving ? "Saving to shared history…" : error && order ? "Retry save" : needsSizes ? "Confirm sizes & save" : "Confirm & save"}
       </button> : <button type="button" disabled={!ticket || reading} onClick={scan}>Read ticket</button>}
     </footer>
   </section>;

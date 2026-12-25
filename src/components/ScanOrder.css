@@ -7,6 +7,7 @@
 .scan-screen {
   position: fixed;
   inset: 0;
+  height: 100dvh;
   z-index: 110;
   background: var(--canvas);
   display: flex;
@@ -78,6 +79,7 @@
 .scan-body fieldset > .scan-sizes { margin-bottom: 14px; }
 .scan-sizes button[aria-pressed="true"] { background: var(--green-800); color: white; }
 .scan-actions {
+  flex-shrink: 0;
   display: grid;
   gap: 8px;
   padding: 12px 16px calc(12px + env(safe-area-inset-bottom));

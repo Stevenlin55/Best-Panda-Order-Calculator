@@ -3,7 +3,7 @@ import { calculateTotals, formatCurrency } from "../orderUtils";
 import { localDate, summarizeOrders, timestampLabel } from "../orderBook";
 import { businessDate, businessTime } from "../sharedOrders";
 
-export default function OrderHistory({ orders, date, onDateChange, notice, onClose, onOpen, onDelete, shared }) {
+export default function OrderHistory({ orders, date, onDateChange, notice, savedId, onClose, onOpen, onDelete, shared }) {
   const [search, setSearch] = useState("");
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -14,6 +14,11 @@ export default function OrderHistory({ orders, date, onDateChange, notice, onClo
   const pullStart = useRef(null);
   const [pullReady, setPullReady] = useState(false);
   const suppressTap = useRef(false);
+  const savedCard = useRef(null);
+  const showSavedCard = Boolean(savedId && orders.some(order => order.id === savedId));
+  useEffect(() => {
+    if (showSavedCard) savedCard.current?.scrollIntoView?.({ block: "nearest" });
+  }, [showSavedCard]);
   useEffect(() => { closeRef.current?.focus(); }, []);
   useEffect(() => {
     if (deleteTarget) {
@@ -142,7 +147,7 @@ export default function OrderHistory({ orders, date, onDateChange, notice, onClo
           const label = order.name || order.phone || "Walk-in order";
           const count = order.items.reduce((sum, item) => sum + Number(item.quantity), 0);
           return (
-            <div className="history-card" key={order.id}>
+            <div className="history-card" key={order.id} ref={order.id === savedId ? savedCard : null}>
               <div className="history-card-row"
                 onPointerDown={(event) => {
                   if (event.pointerType !== "touch" || !event.isPrimary || deleteTarget || shared?.syncBusy) return;
