@@ -13,6 +13,7 @@ const menu = scanMenu([
 test("uses the quantity column and leaves disagreements for review", () => {
   expect(matchLine("Egg Rolls", menu, "18").quantity).toBe(18);
   expect(matchLine("2 Egg Rolls", menu, "12").quantity).toBe("");
+  expect(matchLine("Egg Rolls", menu, "is").quantity).toBe("");
   expect(matchLine("2 Veg Egg Rolls", menu).key).toBe("Appetizer::Vegetable Egg Roll");
   expect(matchLine("General Tso (spicy)", menu).key).toBe("House Specialties::General Tso's Chicken");
 });

@@ -50,7 +50,8 @@ export function matchLine(text, menu, column = "", dish = "") {
   const count = text.match(/^\s*(\d{1,2})\s*[x×.]?/i);
   const columnCount = column.match(/^[^a-z0-9]*(\d{1,2})\b/i);
   const separate = Number(columnCount?.[1]);
-  const quantity = count && separate && Number(count[1]) !== separate
+  const ambiguousCount = !count && !separate && /^(?:is|in|i[s8]|[il]b)$/i.test(column.trim());
+  const quantity = ambiguousCount || (count && separate && Number(count[1]) !== separate)
     ? "" : Number(count?.[1]) || separate || 1;
   const raw = text.slice(count?.[0].length || 0).trim();
   const size = raw.match(/\b(pint|quart)\b/i)?.[1].toLowerCase();
