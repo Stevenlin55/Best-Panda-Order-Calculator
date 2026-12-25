@@ -8,6 +8,8 @@ const menu = scanMenu([
   ["Fried Rice", "Quart of Your Fried Rice", 11.99],
   ["House Specialties", "General Tso's Chicken", 15.99],
   ["Lunch Menu", "General Tso's Chicken", 12.75],
+  ["Beef", "Mongolian Beef", 15.99],
+  ["Side Orders", "Extra Chicken or Beef", 4],
 ].map(([category, name, price]) => ({ id: category + name, category, name, price, number: 4 })));
 
 test("uses the quantity column and leaves disagreements for review", () => {
@@ -18,13 +20,24 @@ test("uses the quantity column and leaves disagreements for review", () => {
   expect(matchLine("General Tso (spicy)", menu).key).toBe("House Specialties::General Tso's Chicken");
 });
 
-test("requires missing sizes and prices separate rice choices from the live menu", () => {
+test("defaults to quart and respects an explicit pint", () => {
   const chicken = matchLine("2 Chicken Fried Rice", menu);
   const pork = matchLine("Pint Pork Fried Rice", menu);
-  expect(scannedOrder([chicken, pork], menu)).toBeNull();
-  const order = scannedOrder([{ ...chicken, size: "Quart" }, pork], menu);
+  const order = scannedOrder([chicken, pork], menu);
   expect(order.items.map(item => item.name)).toEqual(["Quart of Chicken Fried Rice", "Pint of Pork Fried Rice"]);
   expect(calculateTotals(order.items).total).toBe(36.18);
+});
+
+test("charges extra beef per serving and keeps spicy as a free note", () => {
+  const beef = matchLine("Mong Beef - Spicy - Extra beef", menu);
+  expect(beef.quantity).toBe(1);
+  const order = scannedOrder([beef, matchLine("Mong Beef", menu)], menu);
+  expect(order.items.map(item => [item.name, item.note, item.price])).toEqual([
+    ["Mongolian Beef", "Spicy", 15.99],
+    ["Extra beef · Mongolian Beef", undefined, 4],
+    ["Mongolian Beef", undefined, 15.99],
+  ]);
+  expect(scannedOrder([{ ...beef, quantity: 2 }], menu).items[1].quantity).toBe(2);
 });
 
 test("uses menu prices and leaves invalid vision results for review", async () => {
@@ -42,8 +55,7 @@ test("uses menu prices and leaves invalid vision results for review", async () =
     expect(rows[0]).toMatchObject({ key: "Appetizer::Egg Roll", quantity: 18 });
     expect(rows[2]).toMatchObject({ key: "", quantity: "", size: "" });
     expect(scannedOrder(rows, menu)).toBeNull();
-    expect(scannedOrder(rows.slice(0, 2), menu)).toBeNull();
-    const order = scannedOrder([rows[0], { ...rows[1], size: "Quart" }], menu);
+    const order = scannedOrder(rows.slice(0, 2), menu);
     expect(order.items.map(item => item.price)).toEqual([2.25, 11.99]);
     expect(JSON.parse(global.fetch.mock.calls[0][1].body).menu[2]).toBe("R3 Chicken Fried Rice");
   } finally {

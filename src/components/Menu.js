@@ -693,6 +693,7 @@ export default function Menu() {
                       <div>
                         <small>{menuNumber(item) && `${menuNumber(item)} · `}{item.category} · {formatCurrency(item.price)} each</small>
                         <strong>{item.name}</strong>
+                        {item.note && <small>{item.note}</small>}
                       </div>
                       <b>{formatCurrency(item.price * item.quantity)}</b>
                     </div>

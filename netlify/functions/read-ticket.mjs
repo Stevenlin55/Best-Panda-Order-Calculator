@@ -9,6 +9,12 @@ printed headings, customer details, prices, totals and ticket numbers. Return on
 ordered dish. First transcribe each dish as written into "written", including the protein,
 without using the menu to change the wording. Then match to the numbered menu, allowing for abbreviations and
 misspellings. Use the regular menu unless the ticket explicitly says lunch or has a lunch code.
+Mong Beef means Mongolian Beef. Put side notes in "notes", including notes on indented,
+bulleted or dashed lines under a dish. Attach them to the preceding dish, never make them
+separate rows. For example, Mong Beef followed by "- Spicy" and "- Extra beef" is one
+Mongolian Beef row with notes ["Spicy", "Extra beef"]. Use [] if there are no notes.
+Keep modifiers out of "written". Transcribe extra beef, extra chicken, extra shrimp and
+extra vegetables explicitly. A standalone order of an extra item is its own dish.
 Distinguish vegetable egg rolls from regular egg rolls. Treat veg as vegetable, cashew chicken
 as Chicken Cashew Nuts, and General Tso as General Tso's Chicken. Keep the protein or vegetable
 choice for rice and noodles. Read the quantity column carefully, including multi-digit counts.
@@ -25,9 +31,10 @@ const schema = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["written", "dish", "quantity", "size"],
+        required: ["written", "dish", "quantity", "size", "notes"],
         properties: {
           written: { type: "string" },
+          notes: { type: "array", items: { type: "string" } },
           dish: { type: ["integer", "null"] },
           quantity: { type: ["integer", "null"] },
           size: { type: ["string", "null"], enum: ["Pint", "Quart", null] },
@@ -70,7 +77,7 @@ export default async function readTicket(request) {
         model: "gpt-5.4-mini",
         store: false,
         reasoning: { effort: "none" },
-        max_output_tokens: 1600,
+        max_output_tokens: 2400,
         instructions,
         input: [{ role: "user", content: [
           { type: "input_text", text: menu.map((name, index) => `${index + 1}. ${name}`).join("\n") },

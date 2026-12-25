@@ -3,6 +3,25 @@ import { TAX_RATE } from "./orderUtils";
 
 const portions = ["Pint", "Quart"];
 const choices = ["Chicken", "Pork", "Vegetable"];
+const extras = {
+  "Extra beef": "Extra Chicken or Beef",
+  "Extra chicken": "Extra Chicken or Beef",
+  "Extra shrimp": "Extra Shrimp",
+  "Extra vegetable": "Extra Vegetable",
+};
+
+export function extraFor(note, menu) {
+  return menu.find(item => item.category === "Side Orders" && item.name === extras[note]);
+}
+
+function sideNotes(text) {
+  const notes = [];
+  if (/\bspicy\b/i.test(text)) notes.push("Spicy");
+  for (const note of Object.keys(extras)) {
+    if (text.toLowerCase().includes(note.toLowerCase())) notes.push(note);
+  }
+  return notes;
+}
 
 export function scanMenu(items) {
   return items.flatMap((item) => {
@@ -44,6 +63,7 @@ const aliases = {
   "Chicken Cashew Nuts": ["cashew chicken", "chicken cashew"],
   "General Tso's Chicken": ["general tso", "general tso chicken"],
   "Pot Stickers": ["pot sticker"],
+  "Mongolian Beef": ["mong beef"],
   "Vegetable Egg Roll": ["veg egg roll"],
 };
 
@@ -56,7 +76,9 @@ export function matchLine(text, menu, column = "", dish = "") {
     ? "" : Number(count?.[1]) || separate || 1;
   const raw = text.slice(count?.[0].length || 0).trim();
   const size = raw.match(/\b(pint|quart)\b/i)?.[1].toLowerCase();
-  const clean = value => normalize(value.replace(/\b(pint|quart)\b/gi, "").replace(/\s+[iT]$/i, ""));
+  const notes = sideNotes(raw + " " + dish);
+  const clean = value => normalize(value.replace(/\b(pint|quart)\b/gi, "")
+    .replace(/\bextra\s+(beef|chicken|shrimp|vegetables?)\b/gi, "").replace(/\s+[iT]$/i, ""));
   const input = clean(raw);
   const alternate = clean(dish);
   const isCode = /^[a-z#]{1,2}\d+$/i.test(input);
@@ -77,7 +99,8 @@ export function matchLine(text, menu, column = "", dish = "") {
   return {
     quantity,
     key: match ? best.item.key : "",
-    size: size ? portions.find((portion) => portion.toLowerCase() === size) : "",
+    size: match && best.item.size ? (size === "pint" ? "Pint" : "Quart") : "",
+    notes: match && best.item.category === "Side Orders" ? [] : notes,
     suggestions: [...new Set(candidates.map(({ item }) => item.key))].slice(0, 3),
   };
 }
@@ -85,11 +108,22 @@ export function matchLine(text, menu, column = "", dish = "") {
 export function scannedOrder(rows, menu) {
   const items = [];
   for (const row of rows) {
-    const item = menu.find((entry) => entry.key === row.key && (!entry.size || entry.size === row.size));
+    const item = menu.find((entry) => entry.key === row.key && (!entry.size || entry.size === (row.size || "Quart")));
     if (!item || !Number.isInteger(row.quantity) || row.quantity < 1 || row.quantity > 99) return null;
-    const existing = items.find((entry) => entry.id === item.id);
-    if (existing) existing.quantity += row.quantity;
-    else items.push({ ...item, quantity: row.quantity });
+    const notes = [...new Set(row.notes || [])];
+    const description = notes.filter(note => !extras[note]).join(" · ");
+    const id = notes.length ? `${item.id}::${JSON.stringify(notes)}` : item.id;
+    const lines = [{ ...item, id, ...(description && { note: description }) }];
+    for (const note of notes.filter(note => extras[note])) {
+      const extra = extraFor(note, menu);
+      if (!extra) return null;
+      lines.push({ ...extra, id: `${id}::${note}`, name: `${note} · ${item.dish}` });
+    }
+    for (const line of lines) {
+      const existing = items.find(entry => entry.id === line.id);
+      if (existing) existing.quantity += row.quantity;
+      else items.push({ ...line, quantity: row.quantity });
+    }
   }
   return items.length ? { items, taxRate: TAX_RATE } : null;
 }
@@ -112,16 +146,21 @@ export async function readVisionTicket(image, dishes, signal) {
   if (!response.ok) throw new Error("Vision reader unavailable");
   const { rows } = await response.json();
   if (!Array.isArray(rows) || !rows.length || rows.length > 30) throw new Error("Invalid ticket");
-  return rows.map(({ written, dish, quantity, size }) => {
+  return rows.map(({ written, dish, quantity, size, notes }) => {
     const selected = Number.isInteger(dish) ? entries[dish - 1] : null;
     const transcription = typeof written === "string" ? matchLine(written, entries) : null;
     const exact = transcription?.key && entries.find(entry => entry.key === transcription.key &&
       [entry.dish, ...(aliases[entry.dish] || [])].some(name => normalize(name) === normalize(written)));
     const item = exact && selected && selected.category !== "Lunch Menu" ? exact : selected;
+    const modifiers = Array.isArray(notes) ? notes.filter(note => typeof note === "string") : [];
     return {
       key: item?.key || "",
       quantity: Number.isInteger(quantity) && quantity > 0 && quantity <= 99 ? quantity : "",
-      size: item?.size && portions.includes(size) ? size : "",
+      size: item?.size ? size === "Pint" ? "Pint" : "Quart" : "",
+      notes: [...new Set(modifiers.flatMap(note => {
+        const recognized = sideNotes(note);
+        return recognized.length ? recognized : [note.trim()];
+      }).filter(Boolean))],
       suggestions: transcription?.suggestions || [],
     };
   });

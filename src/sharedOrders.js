@@ -94,10 +94,11 @@ export function writeSharedOrder(deskId, order, id, imported = false, editingLoc
   const fields = {
     name: (order.name || "").trim(),
     phone: (order.phone || "").trim(),
-    items: order.items.map(({ id, name, category, number, price, quantity, custom }) => ({
+    items: order.items.map(({ id, name, category, number, price, quantity, custom, note }) => ({
       id, name, category: category || "Saved order", price, quantity,
       ...(number == null ? {} : { number }),
       ...(custom ? { custom: true } : {}),
+      ...(note ? { note } : {}),
     })),
     taxRate: order.taxRate,
     updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
