@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { extraFor, matchLine, readVisionTicket, scanMenu, scannedOrder } from "../scanOrder";
-import { calculateTotals, formatCurrency } from "../orderUtils";
+import { calculateTotals, canAddRice, formatCurrency } from "../orderUtils";
+import RiceSide from "./RiceSide";
 import { lineBreaks, loadTicket, straighten, ticketLines } from "../ticketImage";
 import "./ScanOrder.css";
 
@@ -60,6 +61,7 @@ function ScanRow({ row, index, menu, dishes, update, remove }) {
         {dishes.get(key).dish}
       </button>)}
     </div>}
+    {canAddRice(choices[0]) && <RiceSide label={label} value={row.riceSide} onChange={riceSide => update({ riceSide })} />}
     {row.notes?.map(note => {
       const extra = extraFor(note, menu);
       return <button type="button" className="scan-note" key={note} aria-label={`Remove ${note} from ${label}`}
@@ -150,13 +152,14 @@ export default function ScanOrder({ file, items, onSave, onClose }) {
         if (data.error) return failed();
         const match = matchLine(data.text, menu, data.count, data.dish);
         setRows(previous => previous.map((row, index) => index === data.index
-          ? { ...row, ...match, modifier: /^[-–—•]/.test(data.text.trim()) && match.notes.length > 0 && !match.key }
+          ? { ...row, ...match, modifier: /^[-–—•]/.test(data.text.trim()) && (match.notes.length > 0 || match.riceSide) }
           : row));
         if (data.index === lineCount - 1) {
           setRows(previous => previous.reduce((grouped, row) => {
             const prior = grouped[grouped.length - 1];
             if (prior && row.modifier) {
-              grouped[grouped.length - 1] = { ...prior, notes: [...new Set([...prior.notes, ...row.notes])] };
+              grouped[grouped.length - 1] = { ...prior, riceSide: row.riceSide || prior.riceSide,
+                notes: [...new Set([...prior.notes, ...row.notes])] };
             } else grouped.push(row);
             return grouped;
           }, []));

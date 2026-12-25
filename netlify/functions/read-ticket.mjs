@@ -15,6 +15,12 @@ separate rows. For example, Mong Beef followed by "- Spicy" and "- Extra beef" i
 Mongolian Beef row with notes ["Spicy", "Extra beef"]. Use [] if there are no notes.
 Keep modifiers out of "written". Transcribe extra beef, extra chicken, extra shrimp and
 extra vegetables explicitly. A standalone order of an extra item is its own dish.
+For an entree with fried rice on the side, in place of white rice, or written as a
+modifier (e.g. "Mong Beef w/ pork fried rice", "- veg fried rice"), add a note
+"Fried rice", "Pork fried rice", "Vegetable fried rice", "Chicken fried rice",
+"Beef fried rice", "Shrimp fried rice" or "Special fried rice". Keep the entree
+as the dish. A separate order of fried rice, including an explicit pint or quart,
+is a regular dish at menu price. Never infer a rice side from the entree alone.
 Distinguish vegetable egg rolls from regular egg rolls. Treat veg as vegetable, cashew chicken
 as Chicken Cashew Nuts, and General Tso as General Tso's Chicken. Keep the protein or vegetable
 choice for rice and noodles. Read the quantity column carefully, including multi-digit counts.

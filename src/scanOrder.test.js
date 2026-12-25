@@ -40,6 +40,17 @@ test("charges extra beef per serving and keeps spicy as a free note", () => {
   expect(scannedOrder([{ ...beef, quantity: 2 }], menu).items[1].quantity).toBe(2);
 });
 
+test("charges a rice side per entree and keeps standalone rice at the menu price", () => {
+  const plain = matchLine("2 Mong Beef with fried rice", menu);
+  const pork = matchLine("Mong Beef w/ pork fried rice", menu);
+  const veg = matchLine("Mong Beef - veg fried rice", menu);
+  const full = matchLine("Pork fried rice", menu);
+  const order = scannedOrder([plain, pork, veg, full], menu);
+  expect(order.items.map(item => item.riceSide?.price)).toEqual([4, 5, 5, undefined]);
+  expect(order.items[3].name).toBe("Quart of Pork Fried Rice");
+  expect(calculateTotals(order.items).subtotal).toBe(93.95);
+});
+
 test("uses menu prices and leaves invalid vision results for review", async () => {
   const dishes = new Map(menu.map(item => [item.key, item]));
   const originalFetch = global.fetch;
@@ -47,15 +58,17 @@ test("uses menu prices and leaves invalid vision results for review", async () =
   const encode = jest.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/jpeg;base64,/9j/");
   global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ rows: [
     { written: "Egg Rolls", dish: 2, quantity: 18, price: 0, size: null },
+    { written: "Mong Beef", dish: 9, quantity: 1, size: null, notes: ["Vegetable fried rice", "Spicy"] },
     { dish: 3, quantity: 2, size: null },
     { dish: 999, quantity: 0, size: "Quart" },
   ] }) });
   try {
     const rows = await readVisionTicket({ width: 20, height: 20 }, dishes);
     expect(rows[0]).toMatchObject({ key: "Appetizer::Egg Roll", quantity: 18 });
-    expect(rows[2]).toMatchObject({ key: "", quantity: "", size: "" });
+    expect(rows[3]).toMatchObject({ key: "", quantity: "", size: "" });
     expect(scannedOrder(rows, menu)).toBeNull();
-    const order = scannedOrder(rows.slice(0, 2), menu);
+    expect(rows[1]).toMatchObject({ riceSide: { name: "Vegetable fried rice", price: 5 }, notes: ["Spicy"] });
+    const order = scannedOrder([rows[0], rows[2]], menu);
     expect(order.items.map(item => item.price)).toEqual([2.25, 11.99]);
     expect(JSON.parse(global.fetch.mock.calls[0][1].body).menu[2]).toBe("R3 Chicken Fried Rice");
   } finally {

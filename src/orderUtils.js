@@ -1,5 +1,17 @@
 export const TAX_RATE = 0.0975;
 
+export const riceSides = ["Fried rice", "Pork fried rice", "Vegetable fried rice",
+  "Chicken fried rice", "Beef fried rice", "Shrimp fried rice", "Special fried rice"]
+  .map((name, index) => ({ name, price: index === 0 ? 4 : 5 }));
+
+export function canAddRice(item) {
+  return item && !item.custom && !["Appetizer", "Soup", "Fried Rice", "Side Orders"].includes(item.category);
+}
+
+export function unitPrice(item) {
+  return parsePrice(item.price) + (item.riceSide?.price || 0);
+}
+
 export function parsePrice(value) {
   if (typeof value === "number") return Number.isFinite(value) ? value : 0;
   const parsed = Number.parseFloat(String(value || "").replace(/[^0-9.-]/g, ""));
@@ -15,7 +27,7 @@ export function formatCurrency(value) {
 
 export function calculateTotals(items, taxRate = TAX_RATE) {
   const subtotalCents = items.reduce(
-    (sum, item) => sum + Math.round(parsePrice(item.price) * 100) * Number(item.quantity || 0),
+    (sum, item) => sum + Math.round(unitPrice(item) * 100) * Number(item.quantity || 0),
     0
   );
   const taxCents = Math.round(subtotalCents * taxRate);

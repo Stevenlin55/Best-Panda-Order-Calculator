@@ -1,5 +1,5 @@
 import { menuNumber } from "./menuConfig";
-import { TAX_RATE } from "./orderUtils";
+import { canAddRice, riceSides, TAX_RATE } from "./orderUtils";
 
 const portions = ["Pint", "Quart"];
 const choices = ["Chicken", "Pork", "Vegetable"];
@@ -12,6 +12,13 @@ const extras = {
 
 export function extraFor(note, menu) {
   return menu.find(item => item.category === "Side Orders" && item.name === extras[note]);
+}
+
+function riceSideFor(text) {
+  const match = text.match(/\b(?:(pork|veg(?:gie|etable)?|chicken|beef|shrimp|special)\s+)?fried rice\b/i);
+  if (!match) return undefined;
+  const type = (match[1] || "").toLowerCase().replace(/^veg(?:gie)?$/, "vegetable");
+  return riceSides.find(side => side.name.toLowerCase() === (type ? type + " fried rice" : "fried rice"));
 }
 
 function sideNotes(text) {
@@ -78,6 +85,7 @@ export function matchLine(text, menu, column = "", dish = "") {
   const size = raw.match(/\b(pint|quart)\b/i)?.[1].toLowerCase();
   const notes = sideNotes(raw + " " + dish);
   const clean = value => normalize(value.replace(/\b(pint|quart)\b/gi, "")
+    .replace(/(?:\b(?:with|w\/|side of|plus)\s*|[-+])\s*(?:(?:pork|veg(?:gie|etable)?|chicken|beef|shrimp|special)\s+)?fried rice\b/i, "")
     .replace(/\bextra\s+(beef|chicken|shrimp|vegetables?)\b/gi, "").replace(/\s+[iT]$/i, ""));
   const input = clean(raw);
   const alternate = clean(dish);
@@ -101,6 +109,7 @@ export function matchLine(text, menu, column = "", dish = "") {
     key: match ? best.item.key : "",
     size: match && best.item.size ? (size === "pint" ? "Pint" : "Quart") : "",
     notes: match && best.item.category === "Side Orders" ? [] : notes,
+    riceSide: canAddRice(best?.item) || /^[-–—•]/.test(raw) ? riceSideFor(raw) : undefined,
     suggestions: [...new Set(candidates.map(({ item }) => item.key))].slice(0, 3),
   };
 }
@@ -112,8 +121,9 @@ export function scannedOrder(rows, menu) {
     if (!item || !Number.isInteger(row.quantity) || row.quantity < 1 || row.quantity > 99) return null;
     const notes = [...new Set(row.notes || [])];
     const description = notes.filter(note => !extras[note]).join(" · ");
-    const id = notes.length ? `${item.id}::${JSON.stringify(notes)}` : item.id;
-    const lines = [{ ...item, id, ...(description && { note: description }) }];
+    const riceSide = canAddRice(item) ? row.riceSide : undefined;
+    const id = notes.length || riceSide ? `${item.id}::${JSON.stringify(notes)}${riceSide?.name || ""}` : item.id;
+    const lines = [{ ...item, id, ...(description && { note: description }), ...(riceSide && { riceSide }) }];
     for (const note of notes.filter(note => extras[note])) {
       const extra = extraFor(note, menu);
       if (!extra) return null;
@@ -153,11 +163,13 @@ export async function readVisionTicket(image, dishes, signal) {
       [entry.dish, ...(aliases[entry.dish] || [])].some(name => normalize(name) === normalize(written)));
     const item = exact && selected && selected.category !== "Lunch Menu" ? exact : selected;
     const modifiers = Array.isArray(notes) ? notes.filter(note => typeof note === "string") : [];
+    const riceSide = canAddRice(item) && modifiers.map(riceSideFor).find(Boolean);
     return {
       key: item?.key || "",
       quantity: Number.isInteger(quantity) && quantity > 0 && quantity <= 99 ? quantity : "",
       size: item?.size ? size === "Pint" ? "Pint" : "Quart" : "",
-      notes: [...new Set(modifiers.flatMap(note => {
+      riceSide: canAddRice(item) ? riceSide || transcription?.riceSide : undefined,
+      notes: [...new Set(modifiers.filter(note => !riceSide || !riceSideFor(note)).flatMap(note => {
         const recognized = sideNotes(note);
         return recognized.length ? recognized : [note.trim()];
       }).filter(Boolean))],

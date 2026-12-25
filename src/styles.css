@@ -733,6 +733,17 @@ input:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+.rice-side {
+  width: 100%;
+  min-height: 44px;
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid #c6d3c9;
+  border-radius: 10px;
+  background: white;
+  color: var(--green-800);
+  font-size: 16px;
+}
 .order-line-controls {
   display: flex;
   align-items: center;

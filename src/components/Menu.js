@@ -4,12 +4,15 @@ import Header from "./Header";
 import CategoryPicker from "./CategoryPicker";
 import OrderHistory from "./OrderHistory";
 import ScanOrder from "./ScanOrder";
+import RiceSide from "./RiceSide";
 import useSharedOrders from "../useSharedOrders";
 import { businessDate, businessTime, deleteSharedOrder, getTeamLink, loadDefaultDesk, newSharedOrderId, writeSharedOrder } from "../sharedOrders";
 import { emptyDraft, loadOrderBook, localDate, ORDER_BOOK_KEY, timestampLabel } from "../orderBook";
 import { CATEGORY_NAMES, matchesMenuSearch, menuNumber } from "../menuConfig";
 import {
   calculateTotals,
+  canAddRice,
+  unitPrice,
   formatCurrency,
   parsePrice,
   setOrderItemQuantity,
@@ -695,8 +698,11 @@ export default function Menu() {
                         <strong>{item.name}</strong>
                         {item.note && <small>{item.note}</small>}
                       </div>
-                      <b>{formatCurrency(item.price * item.quantity)}</b>
+                      <b>{formatCurrency(unitPrice(item) * item.quantity)}</b>
                     </div>
+                    {canAddRice(item) && <RiceSide label={item.name} value={item.riceSide} onChange={riceSide =>
+                      updateActive(order => ({ ...order, items: order.items.map(line =>
+                        line.id === item.id ? { ...line, riceSide } : line) }))} />}
                     <div className="order-line-controls">
                       <QuantityControl
                         item={item}

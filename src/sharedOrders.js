@@ -94,11 +94,12 @@ export function writeSharedOrder(deskId, order, id, imported = false, editingLoc
   const fields = {
     name: (order.name || "").trim(),
     phone: (order.phone || "").trim(),
-    items: order.items.map(({ id, name, category, number, price, quantity, custom, note }) => ({
+    items: order.items.map(({ id, name, category, number, price, quantity, custom, note, riceSide }) => ({
       id, name, category: category || "Saved order", price, quantity,
       ...(number == null ? {} : { number }),
       ...(custom ? { custom: true } : {}),
       ...(note ? { note } : {}),
+      ...(riceSide ? { riceSide } : {}),
     })),
     taxRate: order.taxRate,
     updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
@@ -122,7 +123,11 @@ export function writeSharedOrder(deskId, order, id, imported = false, editingLoc
       const saved = existing.data();
       const matches = saved.name === fields.name && saved.phone === fields.phone && saved.taxRate === fields.taxRate
         && saved.items.length === fields.items.length
-        && fields.items.every((item, index) => Object.keys(item).every((key) => item[key] === saved.items[index][key]));
+        && fields.items.every((item, index) => {
+          const previous = saved.items[index];
+          return item.riceSide?.name === previous.riceSide?.name && item.riceSide?.price === previous.riceSide?.price
+            && Object.keys(item).every(key => key === "riceSide" || item[key] === previous[key]);
+        });
       if (!matches) {
         const error = new Error("A previous version reached shared history. Reopen it from History to make further changes.");
         error.code = "order-conflict";
