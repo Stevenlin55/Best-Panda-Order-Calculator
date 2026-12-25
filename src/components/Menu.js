@@ -3,6 +3,7 @@ import db from "./firebase";
 import Header from "./Header";
 import CategoryPicker from "./CategoryPicker";
 import OrderHistory from "./OrderHistory";
+import ScanOrder from "./ScanOrder";
 import useSharedOrders from "../useSharedOrders";
 import { businessDate, businessTime, deleteSharedOrder, getTeamLink, loadDefaultDesk, newSharedOrderId, writeSharedOrder } from "../sharedOrders";
 import { emptyDraft, loadOrderBook, localDate, ORDER_BOOK_KEY, timestampLabel } from "../orderBook";
@@ -88,6 +89,9 @@ export default function Menu() {
   const activeOrder = book.editing || book.draft;
   const { items: orderItems, startedAt } = activeOrder;
   const [orderOpen, setOrderOpen] = useState(Boolean(initial.book.editing));
+  const [scanFile, setScanFile] = useState(null);
+  const scanInput = useRef(null);
+  const scanTarget = useRef(null);
   const [customPrice, setCustomPrice] = useState("");
   const [customChargeOpen, setCustomChargeOpen] = useState(false);
   const searchRef = useRef(null);
@@ -227,14 +231,15 @@ export default function Menu() {
   }, [deskId]);
 
   useEffect(() => {
-    if (!orderOpen && !historyOpen) return;
+    if (!orderOpen && !historyOpen && !scanFile) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => { document.body.style.overflow = previous; };
-  }, [orderOpen, historyOpen]);
+  }, [orderOpen, historyOpen, scanFile]);
 
   useEffect(() => {
     function handleShortcut(event) {
+      if (scanFile) return;
       const isTyping = ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName);
       if (event.key === "/" && !isTyping) {
         event.preventDefault();
@@ -248,7 +253,7 @@ export default function Menu() {
     }
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, [orderOpen, search, historyOpen]);
+  }, [orderOpen, search, historyOpen, scanFile]);
 
   const allItems = useMemo(
     () => categories.flatMap((category) => category.items),
@@ -305,6 +310,24 @@ export default function Menu() {
     updateQuantity(item, 1);
     setCustomPrice("");
     setCustomChargeOpen(false);
+  }
+
+  async function saveScan(order) {
+    if (!deskId || syncLock.current) throw new Error("Check your connection and try again.");
+    if (scanTarget.current.deskId !== deskId) throw new Error("Reopen the original team link to save this order.");
+    syncLock.current = true;
+    setSyncBusy(true);
+    try {
+      await writeSharedOrder(deskId, order, scanTarget.current.id);
+      setScanFile(null);
+      setNotice({ message: `Saved to History · ${formatCurrency(calculateTotals(order.items).total)}` });
+    } catch (error) {
+      if (error.code === "order-conflict") throw error;
+      throw new Error("Couldn’t confirm the save. Check your connection and retry.");
+    } finally {
+      syncLock.current = false;
+      setSyncBusy(false);
+    }
   }
 
   async function startNewOrder() {
@@ -542,6 +565,18 @@ export default function Menu() {
             <CategoryPicker value={activeCategory} onChange={changeCategory} orderCount={itemCount} />
             <div className="menu-order-tools">
               <span role="status">{notice?.message || (book.editing ? "Changes update the saved order" : itemCount ? `${itemCount} in current order` : "Ready for a new order")}</span>
+              {!book.editing && <>
+                <input ref={scanInput} type="file" accept="image/*" capture="environment" hidden
+                  onChange={event => {
+                    const file = event.target.files[0];
+                    event.target.value = "";
+                    if (!file || !deskId) return;
+                    scanTarget.current = { deskId, id: newSharedOrderId(deskId) };
+                    setScanFile(file);
+                  }} />
+                <button type="button" className="scan-button" disabled={!deskId || loading || Boolean(error) || syncBusy}
+                  onClick={() => scanInput.current.click()}>Scan order</button>
+              </>}
               {book.editing ? (
                 <button type="button" onClick={startNewOrder}>Save changes</button>
               ) : notice?.cleared ? (
@@ -726,6 +761,7 @@ export default function Menu() {
         <strong>{formatCurrency(totals.total)}</strong>
         <em>Review order →</em>
       </button>
+      {scanFile && <ScanOrder file={scanFile} items={allItems} onSave={saveScan} onClose={() => setScanFile(null)} />}
       {historyOpen && <OrderHistory
         orders={sharedView ? shared.history?.orders || [] : book.orders}
         date={sharedView ? sharedDay : historyDate}

@@ -1,0 +1,88 @@
+import { menuNumber } from "./menuConfig";
+import { TAX_RATE } from "./orderUtils";
+
+const portions = ["Pint", "Quart"];
+const choices = ["Chicken", "Pork", "Vegetable"];
+
+export function scanMenu(items) {
+  return items.flatMap((item) => {
+    const size = portions.find((portion) => item.name.startsWith(portion + " of "));
+    const dish = item.name.replace(/^(Pint|Quart) of /, "");
+    const names = dish.startsWith("Your ") ? choices.map((choice) => dish.replace("Your", choice)) : [dish];
+    return names.map((name) => ({
+      ...item,
+      name: size ? `${size} of ${name}` : name,
+      dish: name,
+      size,
+      id: names.length > 1 ? `${item.id}::${name}` : item.id,
+      key: `${item.category}::${name}`,
+    }));
+  });
+}
+
+function normalize(text) {
+  return text.toLowerCase().replace(/\b(veg|veggie)\b/g, "vegetable")
+    .replace(/\bspicy\b/g, "").replace(/\band\b/g, "")
+    .replace(/[^a-z0-9]/g, "").replace(/s$/, "");
+}
+
+function distance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const previous = row;
+    row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      row.push(Math.min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + Number(a[i - 1] !== b[j - 1])));
+    }
+  }
+  return row[b.length] / Math.max(a.length, b.length, 1);
+}
+
+const aliases = {
+  "Fried Crab Meat Rangoon": ["crab rangoon", "crab meat rangoon"],
+  "Chicken Cashew Nuts": ["cashew chicken", "chicken cashew"],
+  "General Tso's Chicken": ["general tso", "general tso chicken"],
+  "Pot Stickers": ["pot sticker"],
+  "Vegetable Egg Roll": ["veg egg roll"],
+};
+
+export function matchLine(text, menu, column = "") {
+  const count = text.match(/^\s*(\d{1,2})\s*[x×.]?/i);
+  const columnCount = column.match(/^[^a-z0-9]*(\d{1,2})\b/i);
+  const separate = Number(columnCount?.[1]);
+  const quantity = count && separate && Number(count[1]) !== separate
+    ? "" : Number(count?.[1]) || separate || 1;
+  const raw = text.slice(count?.[0].length || 0).trim();
+  const size = raw.match(/\b(pint|quart)\b/i)?.[1].toLowerCase();
+  const input = normalize(raw.replace(/\b(pint|quart)\b/gi, "").replace(/\s+[iT]$/i, ""));
+  const isCode = /^[a-z#]{1,2}\d+$/i.test(input);
+  const candidates = menu.filter((item) => item.category !== "Lunch Menu" || /^l\d+/i.test(raw))
+    .map((item) => {
+      const names = [item.dish, ...(aliases[item.dish] || [])];
+      const code = menuNumber(item).toLowerCase().replace(/^([a-z]+)0+(?=\d)/, "$1");
+      const score = isCode ? Number(code !== input.replace(/^([a-z]+)0+(?=\d)/, "$1"))
+        : Math.min(...names.map((name) => distance(input, normalize(name))));
+      return { item, score };
+    }).sort((a, b) => a.score - b.score);
+  const best = candidates[0];
+  const next = candidates.find(({ item }) => item.key !== best.item.key);
+  const match = best && best.score <= 0.32 && (!next || next.score - best.score >= 0.08);
+  return {
+    quantity,
+    key: match ? best.item.key : "",
+    size: size ? portions.find((portion) => portion.toLowerCase() === size) : "",
+    suggestions: [...new Set(candidates.map(({ item }) => item.key))].slice(0, 3),
+  };
+}
+
+export function scannedOrder(rows, menu) {
+  const items = [];
+  for (const row of rows) {
+    const item = menu.find((entry) => entry.key === row.key && (!entry.size || entry.size === row.size));
+    if (!item || !Number.isInteger(row.quantity) || row.quantity < 1 || row.quantity > 99) return null;
+    const existing = items.find((entry) => entry.id === item.id);
+    if (existing) existing.quantity += row.quantity;
+    else items.push({ ...item, quantity: row.quantity });
+  }
+  return items.length ? { items, taxRate: TAX_RATE } : null;
+}

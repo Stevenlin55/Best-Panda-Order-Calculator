@@ -1,0 +1,172 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { matchLine, scanMenu, scannedOrder } from "../scanOrder";
+import { calculateTotals, formatCurrency } from "../orderUtils";
+import { lineBreaks, loadTicket, straighten, ticketLines } from "../ticketImage";
+import "./ScanOrder.css";
+
+const initialCorners = [
+  { x: .12, y: .24 }, { x: .88, y: .24 },
+  { x: .88, y: .85 }, { x: .12, y: .85 },
+];
+
+function TicketFrame({ ticket, corners, setCorners }) {
+  const frame = useRef(null);
+  function move(event, index) {
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    const box = frame.current.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1, (event.clientX - box.left) / box.width));
+    const y = Math.max(0, Math.min(1, (event.clientY - box.top) / box.height));
+    const other = corners[(index + 2) % 4];
+    if ((index === 0 || index === 3 ? x >= other.x - .05 : x <= other.x + .05)
+      || (index < 2 ? y >= other.y - .05 : y <= other.y + .05)) return;
+    setCorners(corners.map((point, i) => i === index ? { x, y } : point));
+  }
+  return <div className="ticket-frame" ref={frame}>
+    <img src={ticket.preview} alt="Order ticket" />
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <polygon points={corners.map(({x,y}) => `${x * 100},${y * 100}`).join(" ")} />
+    </svg>
+    {corners.map(({x,y}, index) => <button type="button" key={index}
+      aria-label={["Top left", "Top right", "Bottom right", "Bottom left"][index]}
+      style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
+      onPointerDown={event => event.currentTarget.setPointerCapture(event.pointerId)}
+      onPointerMove={event => move(event, index)} />)}
+  </div>;
+}
+
+function ScanRow({ row, index, menu, dishes, update, remove }) {
+  const choices = menu.filter(item => item.key === row.key);
+  const label = `Line ${index + 1}`;
+  return <div className="scan-row">
+    <img src={row.preview} alt={label} />
+    <div className="scan-line">
+      <input aria-label={`${label} quantity`} type="number" inputMode="numeric" min="1" max="99"
+        value={row.quantity} onChange={event => update({ quantity: event.target.valueAsNumber || "" })} />
+      <select aria-label={`${label} dish`} value={row.key} onChange={event => update({ key: event.target.value, size: "" })}>
+        <option value="">Choose dish</option>
+        <optgroup label="Suggestions">
+          {row.suggestions.map(key => <option key={key} value={key}>{dishes.get(key).dish}</option>)}
+        </optgroup>
+        <optgroup label="Full menu">
+          {[...dishes.values()].filter(item => !row.suggestions.includes(item.key)).map(item => <option key={item.key} value={item.key}>
+            {item.dish}{item.category === "Lunch Menu" ? " (Lunch)" : ""}
+          </option>)}
+        </optgroup>
+      </select>
+      <button type="button" aria-label={`Remove ${label}`} onClick={remove}>×</button>
+    </div>
+    {choices[0]?.size && <div className="scan-sizes">
+      {choices.map(item => <button key={item.id} type="button" aria-pressed={row.size === item.size}
+        onClick={() => update({ size: item.size })}>{item.size} · {formatCurrency(item.price)}</button>)}
+    </div>}
+  </div>;
+}
+
+export default function ScanOrder({ file, items, onSave, onClose }) {
+  const [ticket, setTicket] = useState(null);
+  const [corners, setCorners] = useState(initialCorners);
+  const [count, setCount] = useState(null);
+  const [rows, setRows] = useState([]);
+  const [reading, setReading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const worker = useRef(null);
+  const body = useRef(null);
+  const menu = useMemo(() => scanMenu(items), [items]);
+  const dishes = useMemo(() => new Map(menu.slice().sort((a, b) => a.dish.localeCompare(b.dish))
+    .map(item => [item.key, item])), [menu]);
+  const image = useMemo(() => ticket && straighten(ticket.pixels, corners), [ticket, corners]);
+  const breaks = useMemo(() => image ? lineBreaks(image) : [], [image]);
+  const lineCount = count || breaks.length + 1;
+  const order = scannedOrder(rows, menu);
+  const total = order && calculateTotals(order.items, order.taxRate);
+  const needsSizes = rows.some(row => dishes.get(row.key)?.size);
+  const remaining = rows.filter(row => !scannedOrder([row], menu)).length;
+
+  useEffect(() => {
+    let active = true;
+    loadTicket(file).then(value => { if (active) setTicket(value); })
+      .catch(() => { if (active) setError("Couldn’t open this photo. Try a new picture."); });
+    return () => { active = false; worker.current?.terminate(); };
+  }, [file]);
+
+  function scan() {
+    const lines = ticketLines(image, lineCount, breaks);
+    setRows(lines.map(({ preview }) => ({ preview, quantity: 1, key: "", size: "", suggestions: [] })));
+    setError("");
+    setReading(true);
+    body.current.scrollTop = 0;
+    const stop = () => {
+      worker.current?.terminate();
+      setReading(false);
+    };
+    const failed = () => {
+      stop();
+      setError("The reader couldn’t load. Choose dishes from the menu below.");
+    };
+    try {
+      worker.current = new Worker("/scan-worker.js", { type: "module" });
+      worker.current.onerror = failed;
+      worker.current.onmessage = ({ data }) => {
+        if (data.error) return failed();
+        const match = matchLine(data.text, menu, data.count);
+        setRows(previous => previous.map((row, index) => index === data.index ? { ...row, ...match } : row));
+        if (data.index === lineCount - 1) stop();
+      };
+      worker.current.postMessage(lines.map(({ line }) => line));
+    } catch {
+      failed();
+    }
+  }
+
+  async function save() {
+    if (saving || !order) return;
+    setSaving(true);
+    setError("");
+    try {
+      await onSave(order);
+    } catch (err) {
+      setError(err.message || "Couldn’t save. Check your connection and try again.");
+      setSaving(false);
+    }
+  }
+
+  return <section className="scan-screen" role="dialog" aria-modal="true" aria-label="Scan order">
+    <header className="history-header">
+      <h1>{rows.length ? "Review order" : "Scan order"}</h1>
+      <button type="button" disabled={saving} onClick={onClose}>Cancel</button>
+    </header>
+    <div className="scan-body" ref={body}>
+      {error && <p role="alert" className="storage-error">{error}</p>}
+      {!rows.length && ticket && <>
+        <p>Frame only the handwritten lines. Drag the corners to the first and last dishes.</p>
+        <TicketFrame ticket={ticket} corners={corners} setCorners={setCorners} />
+        <div className="scan-count">
+          <strong>{lineCount} lines</strong>
+          <button type="button" disabled={lineCount <= 1} aria-label="Fewer lines" onClick={() => setCount(lineCount - 1)}>−</button>
+          <button type="button" disabled={lineCount >= 30} aria-label="More lines" onClick={() => setCount(lineCount + 1)}>+</button>
+        </div>
+      </>}
+      {reading && <p role="status">Reading handwriting… The first scan downloads about 75 MB.</p>}
+      {rows.length > 0 && !reading && <fieldset disabled={saving}>
+        <p>Check the dishes and quantities. Choose any missing sizes.</p>
+        {needsSizes && <div className="scan-sizes">
+          {["Pint", "Quart"].map(size => <button type="button" key={size} onClick={() => setRows(rows.map(row =>
+            dishes.get(row.key)?.size && !row.size ? { ...row, size } : row
+          ))}>All missing: {size}</button>)}
+        </div>}
+        {rows.map((row, index) => <ScanRow key={row.preview + index} row={row} index={index} menu={menu} dishes={dishes}
+          update={changes => setRows(rows.map(entry => entry === row ? { ...row, ...changes } : entry))}
+          remove={() => setRows(rows.filter(entry => entry !== row))} />)}
+        <button type="button" onClick={() => { setRows([]); setError(""); }}>Adjust frame or line count</button>
+      </fieldset>}
+    </div>
+    <footer className="scan-actions">
+      {total && <strong>Total with tax {formatCurrency(total.total)}</strong>}
+      {!reading && remaining > 0 && <span>{remaining} {remaining === 1 ? "line needs" : "lines need"} a dish, quantity or size</span>}
+      {rows.length ? <button type="button" disabled={!order || reading || saving} onClick={save}>
+        {saving ? "Saving…" : needsSizes ? "Confirm sizes & save" : "Confirm & save"}
+      </button> : <button type="button" disabled={!ticket} onClick={scan}>Read ticket</button>}
+    </footer>
+  </section>;
+}
