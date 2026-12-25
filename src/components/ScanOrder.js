@@ -55,6 +55,11 @@ function ScanRow({ row, index, menu, dishes, update, remove }) {
       </select>
       <button type="button" aria-label={`Remove ${label}`} onClick={remove}>×</button>
     </div>
+    {!row.key && row.suggestions.length > 0 && <div className="scan-suggestions">
+      {row.suggestions.map(key => <button type="button" key={key} onClick={() => update({ key, size: "" })}>
+        {dishes.get(key).dish}
+      </button>)}
+    </div>}
     {choices[0]?.size && <div className="scan-sizes">
       {choices.map(item => <button key={item.id} type="button" aria-pressed={row.size === item.size}
         onClick={() => update({ size: item.size })}>{item.size} · {formatCurrency(item.price)}</button>)}
@@ -69,6 +74,8 @@ export default function ScanOrder({ file, items, onSave, onClose }) {
   const [rows, setRows] = useState([]);
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
   const [error, setError] = useState("");
   const worker = useRef(null);
   const body = useRef(null);
@@ -109,7 +116,7 @@ export default function ScanOrder({ file, items, onSave, onClose }) {
       worker.current.onerror = failed;
       worker.current.onmessage = ({ data }) => {
         if (data.error) return failed();
-        const match = matchLine(data.text, menu, data.count);
+        const match = matchLine(data.text, menu, data.count, data.dish);
         setRows(previous => previous.map((row, index) => index === data.index ? { ...row, ...match } : row));
         if (data.index === lineCount - 1) stop();
       };
@@ -124,7 +131,7 @@ export default function ScanOrder({ file, items, onSave, onClose }) {
     setSaving(true);
     setError("");
     try {
-      await onSave(order);
+      await onSave({ ...order, name, phone });
     } catch (err) {
       setError(err.message || "Couldn’t save. Check your connection and try again.");
       setSaving(false);
@@ -142,14 +149,18 @@ export default function ScanOrder({ file, items, onSave, onClose }) {
         <p>Frame only the handwritten lines. Drag the corners to the first and last dishes.</p>
         <TicketFrame ticket={ticket} corners={corners} setCorners={setCorners} />
         <div className="scan-count">
-          <strong>{lineCount} lines</strong>
+          <strong>{lineCount} {lineCount === 1 ? "line" : "lines"}</strong>
           <button type="button" disabled={lineCount <= 1} aria-label="Fewer lines" onClick={() => setCount(lineCount - 1)}>−</button>
           <button type="button" disabled={lineCount >= 30} aria-label="More lines" onClick={() => setCount(lineCount + 1)}>+</button>
         </div>
       </>}
-      {reading && <p role="status">Reading handwriting… The first scan downloads about 75 MB.</p>}
+      {reading && <p role="status">Reading handwriting… {rows.filter(row => row.suggestions.length).length} of {lineCount} lines. The first scan downloads about 75 MB.</p>}
       {rows.length > 0 && !reading && <fieldset disabled={saving}>
         <p>Check the dishes and quantities. Choose any missing sizes.</p>
+        <div className="customer-fields">
+          <label><span>Customer name</span><input maxLength={120} value={name} placeholder="Optional" onChange={e => setName(e.target.value)} /></label>
+          <label><span>Phone number</span><input type="tel" maxLength={40} value={phone} placeholder="Optional" onChange={e => setPhone(e.target.value)} /></label>
+        </div>
         {needsSizes && <div className="scan-sizes">
           {["Pint", "Quart"].map(size => <button type="button" key={size} onClick={() => setRows(rows.map(row =>
             dishes.get(row.key)?.size && !row.size ? { ...row, size } : row

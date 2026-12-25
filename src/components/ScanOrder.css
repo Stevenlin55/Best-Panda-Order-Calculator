@@ -65,6 +65,16 @@
 .scan-row { margin-bottom: 14px; }
 .scan-row img { display: block; width: 100%; margin-bottom: 5px; border-radius: 8px; }
 .scan-sizes { margin-top: 6px; }
+.scan-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.scan-suggestions button {
+  min-height: 44px;
+  padding: 6px 10px;
+  background: white;
+  border: 1px solid #c6d3c9;
+  border-radius: 10px;
+  color: var(--green-950);
+  font-size: .88rem;
+}
 .scan-body fieldset > .scan-sizes { margin-bottom: 14px; }
 .scan-sizes button[aria-pressed="true"] { background: var(--green-800); color: white; }
 .scan-actions {

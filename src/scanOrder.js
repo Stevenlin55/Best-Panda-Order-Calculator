@@ -46,7 +46,7 @@ const aliases = {
   "Vegetable Egg Roll": ["veg egg roll"],
 };
 
-export function matchLine(text, menu, column = "") {
+export function matchLine(text, menu, column = "", dish = "") {
   const count = text.match(/^\s*(\d{1,2})\s*[x×.]?/i);
   const columnCount = column.match(/^[^a-z0-9]*(\d{1,2})\b/i);
   const separate = Number(columnCount?.[1]);
@@ -54,14 +54,19 @@ export function matchLine(text, menu, column = "") {
     ? "" : Number(count?.[1]) || separate || 1;
   const raw = text.slice(count?.[0].length || 0).trim();
   const size = raw.match(/\b(pint|quart)\b/i)?.[1].toLowerCase();
-  const input = normalize(raw.replace(/\b(pint|quart)\b/gi, "").replace(/\s+[iT]$/i, ""));
+  const clean = value => normalize(value.replace(/\b(pint|quart)\b/gi, "").replace(/\s+[iT]$/i, ""));
+  const input = clean(raw);
+  const alternate = clean(dish);
   const isCode = /^[a-z#]{1,2}\d+$/i.test(input);
   const candidates = menu.filter((item) => item.category !== "Lunch Menu" || /^l\d+/i.test(raw))
     .map((item) => {
       const names = [item.dish, ...(aliases[item.dish] || [])];
       const code = menuNumber(item).toLowerCase().replace(/^([a-z]+)0+(?=\d)/, "$1");
       const score = isCode ? Number(code !== input.replace(/^([a-z]+)0+(?=\d)/, "$1"))
-        : Math.min(...names.map((name) => distance(input, normalize(name))));
+        : Math.min(...names.map((name) => {
+          const target = normalize(name);
+          return Math.min(distance(input, target), alternate ? distance(alternate, target) : 1);
+        }));
       return { item, score };
     }).sort((a, b) => a.score - b.score);
   const best = candidates[0];
