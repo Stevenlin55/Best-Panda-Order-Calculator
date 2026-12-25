@@ -124,7 +124,7 @@ export function scannedOrder(rows, menu, extras = availableExtras(menu)) {
   return items.length ? { items, taxRate: TAX_RATE } : null;
 }
 
-export async function readVisionTicket(image, dishes, signal) {
+export async function readVisionTicket(image, dishes, signal, nameImage) {
   const entries = Array.from(dishes.values());
   const menu = entries.map(item => {
     return [item.code, item.dish, item.category === "Lunch Menu" ? "(Lunch)" : ""].filter(Boolean).join(" ");
@@ -136,13 +136,13 @@ export async function readVisionTicket(image, dishes, signal) {
   const response = await fetch("/api/read-ticket", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ menu, image: canvas.toDataURL("image/jpeg", .92) }),
+    body: JSON.stringify({ menu, image: canvas.toDataURL("image/jpeg", .92), nameImage }),
     signal,
   });
   if (!response.ok) throw new Error("Vision reader unavailable");
-  const { rows } = await response.json();
+  const { rows, name } = await response.json();
   if (!Array.isArray(rows) || !rows.length || rows.length > 30) throw new Error("Invalid ticket");
-  return rows.map(({ written, dish, quantity, size, notes }) => {
+  const items = rows.map(({ written, dish, quantity, size, notes }) => {
     const selected = Number.isInteger(dish) ? entries[dish - 1] : null;
     const transcription = typeof written === "string" ? matchLine(written, entries) : null;
     const exact = transcription?.key && entries.find(entry => entry.key === transcription.key &&
@@ -164,4 +164,5 @@ export async function readVisionTicket(image, dishes, signal) {
       suggestions: transcription?.suggestions || [],
     };
   });
+  return { rows: items, name: nameImage && typeof name === "string" ? name.trim().slice(0, 120) : "" };
 }

@@ -16,6 +16,26 @@ export async function loadTicket(file) {
   }
 }
 
+// The name is above the left side of the dish list on the restaurant's order pad.
+export function nameBounds(pixels, corners) {
+  const [left, right] = corners;
+  const width = (right.x - left.x) * pixels.width;
+  const x = Math.max(0, Math.round(left.x * pixels.width - width * .05));
+  const bottom = Math.round(left.y * pixels.height);
+  const top = Math.max(0, Math.round(bottom - width * .64));
+  if (bottom - top < 32 || width < 64) return null;
+  return { x, y: top, width: Math.round(width * .47), height: bottom - top };
+}
+
+export function cropName(pixels, bounds) {
+  if (!bounds) return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = bounds.width;
+  canvas.height = bounds.height;
+  canvas.getContext("2d").putImageData(pixels, -bounds.x, -bounds.y);
+  return canvas.toDataURL("image/jpeg", .9);
+}
+
 // Sample along the sloping top and bottom edges of the handwritten area.
 export function straighten(pixels, corners) {
   const [tl, tr, br, bl] = corners;

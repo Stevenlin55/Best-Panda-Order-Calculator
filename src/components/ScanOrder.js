@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { matchLine, readVisionTicket, scanMenu, scannedOrder } from "../scanOrder";
 import { availableExtras, calculateTotals, formatCurrency } from "../orderUtils";
 import OrderAddOns from "./OrderAddOns";
-import { lineBreaks, loadTicket, straighten, ticketLines } from "../ticketImage";
+import { cropName, lineBreaks, loadTicket, nameBounds, straighten, ticketLines } from "../ticketImage";
 import "./ScanOrder.css";
 
 const initialCorners = [
@@ -10,7 +10,7 @@ const initialCorners = [
   { x: .88, y: .85 }, { x: .12, y: .85 },
 ];
 
-function TicketFrame({ ticket, corners, setCorners }) {
+function TicketFrame({ ticket, corners, setCorners, bounds }) {
   const frame = useRef(null);
   function move(event, index) {
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
@@ -25,6 +25,8 @@ function TicketFrame({ ticket, corners, setCorners }) {
   return <div className="ticket-frame" ref={frame}>
     <img src={ticket.preview} alt="Order ticket" />
     <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      {bounds && <rect x={bounds.x / ticket.pixels.width * 100} y={bounds.y / ticket.pixels.height * 100}
+        width={bounds.width / ticket.pixels.width * 100} height={bounds.height / ticket.pixels.height * 100} />}
       <polygon points={corners.map(({x,y}) => `${x * 100},${y * 100}`).join(" ")} />
     </svg>
     {corners.map(({x,y}, index) => <button type="button" key={index}
@@ -90,6 +92,8 @@ export default function ScanOrder({ file, items, onSave, onClose }) {
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState("");
+  const [readName, setReadName] = useState(true);
+  const editedName = useRef(false);
   const [phone, setPhone] = useState("");
   const [error, setError] = useState("");
   const worker = useRef(null);
@@ -101,6 +105,7 @@ export default function ScanOrder({ file, items, onSave, onClose }) {
   const dishes = useMemo(() => new Map(menu.slice().sort((a, b) => a.dish.localeCompare(b.dish))
     .map(item => [item.key, item])), [menu]);
   const image = useMemo(() => ticket && straighten(ticket.pixels, corners), [ticket, corners]);
+  const bounds = ticket && readName ? nameBounds(ticket.pixels, corners) : null;
   const breaks = useMemo(() => image ? lineBreaks(image) : [], [image]);
   const lineCount = count || breaks.length + 1;
   const order = scannedOrder(rows, menu, extras);
@@ -127,8 +132,9 @@ export default function ScanOrder({ file, items, onSave, onClose }) {
     const controller = new AbortController();
     request.current = controller;
     try {
-      const result = await readVisionTicket(image, dishes, controller.signal);
+      const { rows: result, name: customer } = await readVisionTicket(image, dishes, controller.signal, cropName(ticket.pixels, bounds));
       if (controller.signal.aborted) return;
+      if (!editedName.current) setName(customer);
       // Notes can span several handwritten lines. Show the full crop when the lines don't align.
       const aligned = breaks.length + 1 === result.length && !result.some(row => row.notes.length);
       const lines = aligned ? ticketLines(image, result.length, breaks) : [];
@@ -199,8 +205,12 @@ export default function ScanOrder({ file, items, onSave, onClose }) {
     <div className="scan-body" ref={body}>
       {error && !rows.length && <p role="alert" className="storage-error">{error}</p>}
       {!rows.length && ticket && !reading && <>
-        <p>Frame the handwritten dishes only. The app sends this crop to OpenAI to read the order.</p>
-        <TicketFrame ticket={ticket} corners={corners} setCorners={setCorners} />
+        <p>Frame the dishes in green. The blue box covers the name. OpenAI reads the selected areas.</p>
+        <TicketFrame ticket={ticket} corners={corners} setCorners={setCorners} bounds={bounds} />
+        <label className="scan-name-toggle">
+          <input type="checkbox" checked={readName} onChange={event => setReadName(event.target.checked)} />
+          Read customer name
+        </label>
         <div className="scan-count">
           <strong>{lineCount} {lineCount === 1 ? "line" : "lines"}</strong>
           <button type="button" disabled={lineCount <= 1} aria-label="Fewer lines" onClick={() => setCount(lineCount - 1)}>−</button>
@@ -217,7 +227,10 @@ export default function ScanOrder({ file, items, onSave, onClose }) {
           <img className="scan-preview" alt="Handwritten order" src={ticketLines(image, 1, [])[0].preview} />
         </details>}
         <div className="customer-fields">
-          <label><span>Customer name</span><input maxLength={120} value={name} placeholder="Optional" onChange={e => setName(e.target.value)} /></label>
+          <label><span>Customer name</span><input maxLength={120} value={name} placeholder="Optional" onChange={e => {
+            editedName.current = true;
+            setName(e.target.value);
+          }} /></label>
           <label><span>Phone number</span><input type="tel" maxLength={40} value={phone} placeholder="Optional" onChange={e => setPhone(e.target.value)} /></label>
         </div>
         {rows.map((row, index) => <ScanRow key={row.preview + index} row={row} index={index} menu={menu} dishes={dishes} extras={extras}
