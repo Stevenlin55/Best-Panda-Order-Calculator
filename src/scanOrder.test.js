@@ -59,18 +59,14 @@ test("uses menu prices and leaves invalid vision results for review", async () =
   const originalFetch = global.fetch;
   const canvas = jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ putImageData: jest.fn() });
   const encode = jest.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/jpeg;base64,/9j/");
-  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ name: "Smith", rows: [
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ rows: [
     { written: "Egg Rolls", dish: 2, quantity: 18, price: 0, size: null },
     { written: "Mong Beef", dish: 9, quantity: 1, size: null, notes: ["Vegetable fried rice", "Spicy"] },
     { dish: 3, quantity: 2, size: null },
     { dish: 999, quantity: 0, size: "Quart" },
   ] }) });
   try {
-    const nameImage = "data:image/jpeg;base64,/9j/name";
-    const { rows, name } = await readVisionTicket({ width: 20, height: 20 }, dishes, undefined, nameImage);
-    expect(name).toBe("Smith");
-    expect(JSON.parse(global.fetch.mock.calls[0][1].body).nameImage).toBe(nameImage);
-    expect((await readVisionTicket({ width: 20, height: 20 }, dishes)).name).toBe("");
+    const rows = await readVisionTicket({ width: 20, height: 20 }, dishes);
     expect(rows[0]).toMatchObject({ key: "Appetizer::Egg Roll", quantity: 18 });
     expect(rows[3]).toMatchObject({ key: "", quantity: "", size: "" });
     expect(scannedOrder(rows, menu)).toBeNull();

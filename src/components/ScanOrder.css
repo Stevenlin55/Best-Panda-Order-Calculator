@@ -29,9 +29,6 @@
 .ticket-frame img { display: block; max-width: 100%; max-height: 54dvh; }
 .ticket-frame svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .ticket-frame polygon { fill: #70e0ad23; stroke: #5af8ad; stroke-width: .65; }
-.ticket-frame rect { fill: #75b8ff24; stroke: #2383df; stroke-width: .55; }
-.scan-name-toggle { display: flex; align-items: center; gap: 9px; min-height: 44px; margin-top: 8px; }
-.scan-name-toggle input { width: 20px; height: 20px; accent-color: var(--green-800); }
 .ticket-frame button {
   position: absolute;
   transform: translate(-50%, -50%);
