@@ -4,15 +4,14 @@ import Header from "./Header";
 import CategoryPicker from "./CategoryPicker";
 import OrderHistory from "./OrderHistory";
 import ScanOrder from "./ScanOrder";
-import RiceSide from "./RiceSide";
+import OrderAddOns from "./OrderAddOns";
 import useSharedOrders from "../useSharedOrders";
 import { businessDate, businessTime, deleteSharedOrder, getTeamLink, loadDefaultDesk, newSharedOrderId, writeSharedOrder } from "../sharedOrders";
 import { emptyDraft, loadOrderBook, localDate, ORDER_BOOK_KEY, timestampLabel } from "../orderBook";
 import { CATEGORY_NAMES, matchesMenuSearch, menuNumber } from "../menuConfig";
 import {
   calculateTotals,
-  canAddRice,
-  unitPrice,
+  availableExtras,
   formatCurrency,
   parsePrice,
   setOrderItemQuantity,
@@ -266,6 +265,7 @@ export default function Menu() {
     () => Object.fromEntries(orderItems.map((item) => [item.id, item.quantity])),
     [orderItems]
   );
+  const extras = useMemo(() => availableExtras(allItems), [allItems]);
   const totals = useMemo(() => calculateTotals(orderItems, activeOrder.taxRate), [orderItems, activeOrder.taxRate]);
   const itemCount = orderItems.reduce(
     (sum, item) => sum + Number(item.quantity || 0),
@@ -692,17 +692,9 @@ export default function Menu() {
               {orderItems.length ? (
                 orderItems.map((item) => (
                   <article className="order-line" key={item.id}>
-                    <div className="order-line-top">
-                      <div>
-                        <small>{menuNumber(item) && `${menuNumber(item)} · `}{item.category} · {formatCurrency(item.price)} each</small>
-                        <strong>{item.name}</strong>
-                        {item.note && <small>{item.note}</small>}
-                      </div>
-                      <b>{formatCurrency(unitPrice(item) * item.quantity)}</b>
-                    </div>
-                    {canAddRice(item) && <RiceSide label={item.name} value={item.riceSide} onChange={riceSide =>
+                    <OrderAddOns item={item} options={extras} onChange={changes =>
                       updateActive(order => ({ ...order, items: order.items.map(line =>
-                        line.id === item.id ? { ...line, riceSide } : line) }))} />}
+                        line.id === item.id ? { ...line, ...changes } : line) }))}>
                     <div className="order-line-controls">
                       <QuantityControl
                         item={item}
@@ -713,6 +705,7 @@ export default function Menu() {
                       />
                       <button type="button" onClick={() => updateQuantity(item, 0)} aria-label={`Remove ${item.name} from order`}>Remove</button>
                     </div>
+                    </OrderAddOns>
                   </article>
                 ))
               ) : (

@@ -14,7 +14,10 @@ bulleted or dashed lines under a dish. Attach them to the preceding dish, never 
 separate rows. For example, Mong Beef followed by "- Spicy" and "- Extra beef" is one
 Mongolian Beef row with notes ["Spicy", "Extra beef"]. Use [] if there are no notes.
 Keep modifiers out of "written". Transcribe extra beef, extra chicken, extra shrimp and
-extra vegetables explicitly. A standalone order of an extra item is its own dish.
+extra vegetables explicitly. Treat "+ beef", "more chicken", "extra veg", "extra veggies"
+and similar shorthand next to an entree as extra ingredients. Include all extras on the
+same entree in notes. Never infer an extra from the dish name alone.
+A standalone order of an extra item is its own dish.
 For an entree with fried rice on the side, in place of white rice, or written as a
 modifier (e.g. "Mong Beef w/ pork fried rice", "- veg fried rice"), add a note
 "Fried rice", "Pork fried rice", "Vegetable fried rice", "Chicken fried rice",

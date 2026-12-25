@@ -63,9 +63,13 @@
 .scan-line input { width: 58px; text-align: center; }
 .scan-line select, .scan-sizes button { flex: 1; min-width: 0; }
 .scan-line button { color: #a3342c; }
-.scan-row { margin-bottom: 14px; }
+.scan-row { background: white; padding: 0 13px; border-bottom: 1px solid var(--line); }
+.scan-row:first-of-type { border-radius: 12px 12px 0 0; }
+.scan-row:last-of-type { border-radius: 0 0 12px 12px; margin-bottom: 12px; }
 .scan-row img { display: block; width: 100%; margin-bottom: 5px; border-radius: 8px; }
 .scan-preview { width: 100%; max-height: 30dvh; object-fit: contain; margin-bottom: 12px; }
+.scan-photo summary { padding: 8px 0; color: var(--green-800); cursor: pointer; }
+.scan-photo { margin-bottom: 8px; }
 .scan-body fieldset > .scan-row .scan-note {
   margin: 6px 6px 0 0;
   padding: 8px 12px;

@@ -94,12 +94,13 @@ export function writeSharedOrder(deskId, order, id, imported = false, editingLoc
   const fields = {
     name: (order.name || "").trim(),
     phone: (order.phone || "").trim(),
-    items: order.items.map(({ id, name, category, number, price, quantity, custom, note, riceSide }) => ({
+    items: order.items.map(({ id, name, category, number, price, quantity, custom, note, riceSide, extras }) => ({
       id, name, category: category || "Saved order", price, quantity,
       ...(number == null ? {} : { number }),
       ...(custom ? { custom: true } : {}),
       ...(note ? { note } : {}),
       ...(riceSide ? { riceSide } : {}),
+      ...(extras?.length ? { extras } : {}),
     })),
     taxRate: order.taxRate,
     updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
@@ -125,8 +126,11 @@ export function writeSharedOrder(deskId, order, id, imported = false, editingLoc
         && saved.items.length === fields.items.length
         && fields.items.every((item, index) => {
           const previous = saved.items[index];
+          const charges = item.extras || [];
           return item.riceSide?.name === previous.riceSide?.name && item.riceSide?.price === previous.riceSide?.price
-            && Object.keys(item).every(key => key === "riceSide" || item[key] === previous[key]);
+            && charges.length === (previous.extras?.length || 0)
+            && charges.every((extra, i) => extra.name === previous.extras[i].name && extra.price === previous.extras[i].price)
+            && Object.keys(item).every(key => key === "riceSide" || key === "extras" || item[key] === previous[key]);
         });
       if (!matches) {
         const error = new Error("A previous version reached shared history. Reopen it from History to make further changes.");

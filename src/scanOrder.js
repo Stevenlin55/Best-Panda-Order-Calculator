@@ -1,18 +1,9 @@
 import { menuNumber } from "./menuConfig";
-import { canAddRice, riceSides, TAX_RATE } from "./orderUtils";
+import { availableExtras, canAddRice, riceSides, TAX_RATE } from "./orderUtils";
 
 const portions = ["Pint", "Quart"];
 const choices = ["Chicken", "Pork", "Vegetable"];
-const extras = {
-  "Extra beef": "Extra Chicken or Beef",
-  "Extra chicken": "Extra Chicken or Beef",
-  "Extra shrimp": "Extra Shrimp",
-  "Extra vegetable": "Extra Vegetable",
-};
-
-export function extraFor(note, menu) {
-  return menu.find(item => item.category === "Side Orders" && item.name === extras[note]);
-}
+const extraPattern = /(?:\b(?:extra|add|more)|\+)\s*(beef|chicken|shrimp|veg(?:gie|etable)?s?)\b/gi;
 
 function riceSideFor(text) {
   const match = text.match(/\b(?:(pork|veg(?:gie|etable)?|chicken|beef|shrimp|special)\s+)?fried rice\b/i);
@@ -24,8 +15,8 @@ function riceSideFor(text) {
 function sideNotes(text) {
   const notes = [];
   if (/\bspicy\b/i.test(text)) notes.push("Spicy");
-  for (const note of Object.keys(extras)) {
-    if (text.toLowerCase().includes(note.toLowerCase())) notes.push(note);
+  for (const match of text.matchAll(extraPattern)) {
+    notes.push("Extra " + match[1].toLowerCase().replace(/^veg.*/, "vegetable"));
   }
   return notes;
 }
@@ -86,7 +77,7 @@ export function matchLine(text, menu, column = "", dish = "") {
   const notes = sideNotes(raw + " " + dish);
   const clean = value => normalize(value.replace(/\b(pint|quart)\b/gi, "")
     .replace(/(?:\b(?:with|w\/|side of|plus)\s*|[-+])\s*(?:(?:pork|veg(?:gie|etable)?|chicken|beef|shrimp|special)\s+)?fried rice\b/i, "")
-    .replace(/\bextra\s+(beef|chicken|shrimp|vegetables?)\b/gi, "").replace(/\s+[iT]$/i, ""));
+    .replace(extraPattern, "").replace(/\s+[iT]$/i, ""));
   const input = clean(raw);
   const alternate = clean(dish);
   const isCode = /^[a-z#]{1,2}\d+$/i.test(input);
@@ -114,26 +105,21 @@ export function matchLine(text, menu, column = "", dish = "") {
   };
 }
 
-export function scannedOrder(rows, menu) {
+export function scannedOrder(rows, menu, extras = availableExtras(menu)) {
   const items = [];
   for (const row of rows) {
     const item = menu.find((entry) => entry.key === row.key && (!entry.size || entry.size === (row.size || "Quart")));
     if (!item || !Number.isInteger(row.quantity) || row.quantity < 1 || row.quantity > 99) return null;
     const notes = [...new Set(row.notes || [])];
-    const description = notes.filter(note => !extras[note]).join(" · ");
+    const charges = extras.filter(extra => notes.includes(extra.name));
+    if (notes.some(note => /^Extra (beef|chicken|shrimp|vegetable)$/.test(note) && !charges.some(extra => extra.name === note))) return null;
+    const description = notes.filter(note => !charges.some(extra => extra.name === note)).join(" · ");
     const riceSide = canAddRice(item) ? row.riceSide : undefined;
-    const id = notes.length || riceSide ? `${item.id}::${JSON.stringify(notes)}${riceSide?.name || ""}` : item.id;
-    const lines = [{ ...item, id, ...(description && { note: description }), ...(riceSide && { riceSide }) }];
-    for (const note of notes.filter(note => extras[note])) {
-      const extra = extraFor(note, menu);
-      if (!extra) return null;
-      lines.push({ ...extra, id: `${id}::${note}`, name: `${note} · ${item.dish}` });
-    }
-    for (const line of lines) {
-      const existing = items.find(entry => entry.id === line.id);
-      if (existing) existing.quantity += row.quantity;
-      else items.push({ ...line, quantity: row.quantity });
-    }
+    const id = notes.length || riceSide ? `${item.id}::${JSON.stringify([notes, riceSide?.name])}` : item.id;
+    const existing = items.find(entry => entry.id === id);
+    if (existing) existing.quantity += row.quantity;
+    else items.push({ ...item, id, quantity: row.quantity, ...(description && { note: description }),
+      ...(charges.length && { extras: charges }), ...(riceSide && { riceSide }) });
   }
   return items.length ? { items, taxRate: TAX_RATE } : null;
 }
@@ -164,15 +150,17 @@ export async function readVisionTicket(image, dishes, signal) {
     const item = exact && selected && selected.category !== "Lunch Menu" ? exact : selected;
     const modifiers = Array.isArray(notes) ? notes.filter(note => typeof note === "string") : [];
     const riceSide = canAddRice(item) && modifiers.map(riceSideFor).find(Boolean);
+    const parsedNotes = modifiers.filter(note => !riceSide || !riceSideFor(note)).flatMap(note => {
+      const recognized = sideNotes(note);
+      return recognized.length ? recognized : [note.trim()];
+    });
     return {
       key: item?.key || "",
       quantity: Number.isInteger(quantity) && quantity > 0 && quantity <= 99 ? quantity : "",
       size: item?.size ? size === "Pint" ? "Pint" : "Quart" : "",
       riceSide: canAddRice(item) ? riceSide || transcription?.riceSide : undefined,
-      notes: [...new Set(modifiers.filter(note => !riceSide || !riceSideFor(note)).flatMap(note => {
-        const recognized = sideNotes(note);
-        return recognized.length ? recognized : [note.trim()];
-      }).filter(Boolean))],
+      notes: [...new Set([...(item?.category === "Side Orders" ? [] : transcription?.notes || []),
+        ...parsedNotes].filter(Boolean))],
       suggestions: transcription?.suggestions || [],
     };
   });

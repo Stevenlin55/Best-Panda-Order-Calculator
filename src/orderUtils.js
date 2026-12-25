@@ -9,7 +9,21 @@ export function canAddRice(item) {
 }
 
 export function unitPrice(item) {
-  return parsePrice(item.price) + (item.riceSide?.price || 0);
+  return parsePrice(item.price) + (item.riceSide?.price || 0)
+    + (item.extras || []).reduce((sum, extra) => sum + extra.price, 0);
+}
+
+export function availableExtras(menu) {
+  const names = {
+    "Extra beef": "Extra Chicken or Beef",
+    "Extra chicken": "Extra Chicken or Beef",
+    "Extra vegetable": "Extra Vegetable",
+    "Extra shrimp": "Extra Shrimp",
+  };
+  return Object.entries(names).flatMap(([name, source]) => {
+    const item = menu.find(entry => entry.category === "Side Orders" && entry.name === source);
+    return item ? [{ name, price: item.price }] : [];
+  });
 }
 
 export function parsePrice(value) {

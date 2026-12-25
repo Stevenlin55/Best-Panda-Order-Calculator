@@ -165,7 +165,10 @@ export default function OrderHistory({ orders, date, onDateChange, notice, saved
                     <small>{date === "all" && `${new Date(order.savedAt).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })} · `}{timeLabel(order.savedAt)} · {count} {count === 1 ? "item" : "items"}</small>
                     <strong>{label}</strong>
                     {order.name && order.phone && <span>{order.phone}</span>}
-                    <span className="history-items">{order.items.map((item) => `${item.quantity}× ${item.name}${item.riceSide ? ` + ${item.riceSide.name}` : ""}${item.note ? ` (${item.note})` : ""}`).join(", ")}</span>
+                    <span className="history-items">{order.items.map(item => [
+                      `${item.quantity}× ${item.name}${item.note ? ` (${item.note})` : ""}`,
+                      ...(item.extras || []).map(extra => extra.name), item.riceSide?.name,
+                    ].filter(Boolean).join(" + ")).join(", ")}</span>
                   </span>
                   <span className="history-card-value"><strong>{formatCurrency(totals.total)}</strong><small>{order.sharedImported ? "Shared" : "Edit ›"}</small></span>
                 </button>

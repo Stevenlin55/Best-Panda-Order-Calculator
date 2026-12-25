@@ -454,8 +454,7 @@ input:focus-visible {
   flex-direction: column;
 }
 
-.dish-copy small,
-.order-line-top small {
+.dish-copy small {
   margin-bottom: 5px;
   color: var(--green-700);
   font-size: 0.59rem;
@@ -699,40 +698,52 @@ input:focus-visible {
   padding: 13px 0;
 }
 
-.order-line-top {
+.order-addons summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 14px 0;
+  color: var(--ink);
+}
+.order-addons summary::-webkit-details-marker { display: none; }
+.addon-title, .addon-breakdown > span {
   display: flex;
-  align-items: flex-start;
   justify-content: space-between;
-  gap: 14px;
+  gap: 10px;
 }
-
-.order-line-top > div {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
+.addon-title { align-items: center; font-size: 1rem; }
+.addon-title b { white-space: nowrap; }
+.addon-title::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-right: 2px solid #60796b;
+  border-bottom: 2px solid #60796b;
+  transform: rotate(45deg);
+  margin: 0 4px 4px 0;
 }
-
-.order-line-top small {
-  margin-bottom: 3px;
-  font-size: 0.52rem;
+.addon-title strong { flex: 1; }
+.order-addons[open] .addon-title::after { transform: rotate(225deg); margin-bottom: 0; }
+.order-addons summary small { color: #546a5a; font-size: .88rem; }
+.addon-breakdown {
+  display: grid;
+  gap: 5px;
+  padding: 9px 21px 0 0;
+  color: #536359;
+  font-size: .89rem;
 }
-
-.order-line-top strong {
-  overflow: hidden;
-  color: #28352c;
-  font-size: 0.78rem;
-  line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.addon-breakdown > span + span { color: var(--green-800); }
+.addon-editor { padding-bottom: 10px; }
+.addon-options { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+.addon-options button {
+  min-height: 44px;
+  border: 1px solid #c6d3c9;
+  border-radius: 9px;
+  background: white;
+  color: var(--green-800);
+  font-size: .86rem;
 }
-
-.order-line-top b {
-  flex: 0 0 auto;
-  color: var(--green-900);
-  font-size: 0.78rem;
-  font-variant-numeric: tabular-nums;
-}
-
+.addon-options button[aria-pressed="true"] { background: var(--green-800); color: white; }
 .rice-side {
   width: 100%;
   min-height: 44px;
@@ -1295,9 +1306,6 @@ input:focus-visible {
   .order-panel-header span { font-size: 0.76rem; }
   .close-order { width: auto; min-width: 96px; padding: 0 12px; border-radius: 10px; font-size: 0.9rem; font-weight: 800; }
   .custom-charge input, .custom-charge button { height: 46px; }
-  .order-line-top strong { font-size: 1rem; white-space: normal; overflow-wrap: anywhere; }
-  .order-line-top small { font-size: 0.72rem; letter-spacing: 0; text-transform: none; }
-  .order-line-top b { font-size: 1rem; }
   .order-line-controls > button { min-height: 44px; padding: 0 8px; font-size: 0.8rem; }
   .custom-charge { padding-bottom: 15px; }
   .custom-charge button { font-size: 0.8rem; }

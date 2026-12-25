@@ -10,6 +10,7 @@ const menu = scanMenu([
   ["Lunch Menu", "General Tso's Chicken", 12.75],
   ["Beef", "Mongolian Beef", 15.99],
   ["Side Orders", "Extra Chicken or Beef", 4],
+  ["Side Orders", "Extra Vegetable", 3],
 ].map(([category, name, price]) => ({ id: category + name, category, name, price, number: 4 })));
 
 test("uses the quantity column and leaves disagreements for review", () => {
@@ -34,10 +35,12 @@ test("charges extra beef per serving and keeps spicy as a free note", () => {
   const order = scannedOrder([beef, matchLine("Mong Beef", menu)], menu);
   expect(order.items.map(item => [item.name, item.note, item.price])).toEqual([
     ["Mongolian Beef", "Spicy", 15.99],
-    ["Extra beef · Mongolian Beef", undefined, 4],
     ["Mongolian Beef", undefined, 15.99],
   ]);
-  expect(scannedOrder([{ ...beef, quantity: 2 }], menu).items[1].quantity).toBe(2);
+  expect(order.items[0].extras).toEqual([{ name: "Extra beef", price: 4 }]);
+  expect(calculateTotals(scannedOrder([{ ...beef, quantity: 2 }], menu).items).subtotal).toBe(39.98);
+  const mixed = scannedOrder([matchLine("Mong Beef + chicken, extra veggies", menu)], menu);
+  expect(calculateTotals(mixed.items).subtotal).toBe(22.99);
 });
 
 test("charges a rice side per entree and keeps standalone rice at the menu price", () => {
