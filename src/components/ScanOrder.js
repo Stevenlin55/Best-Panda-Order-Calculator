@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { matchLine, scanMenu, scannedOrder } from "../scanOrder";
+import { matchLine, readVisionTicket, scanMenu, scannedOrder } from "../scanOrder";
 import { calculateTotals, formatCurrency } from "../orderUtils";
 import { lineBreaks, loadTicket, straighten, ticketLines } from "../ticketImage";
 import "./ScanOrder.css";
@@ -78,6 +78,8 @@ export default function ScanOrder({ file, items, onSave, onClose }) {
   const [phone, setPhone] = useState("");
   const [error, setError] = useState("");
   const worker = useRef(null);
+  const request = useRef(null);
+  const [fallback, setFallback] = useState(false);
   const body = useRef(null);
   const menu = useMemo(() => scanMenu(items), [items]);
   const dishes = useMemo(() => new Map(menu.slice().sort((a, b) => a.dish.localeCompare(b.dish))
@@ -94,15 +96,37 @@ export default function ScanOrder({ file, items, onSave, onClose }) {
     let active = true;
     loadTicket(file).then(value => { if (active) setTicket(value); })
       .catch(() => { if (active) setError("Couldn’t open this photo. Try a new picture."); });
-    return () => { active = false; worker.current?.terminate(); };
+    return () => {
+      active = false;
+      request.current?.abort();
+      worker.current?.terminate();
+    };
   }, [file]);
 
-  function scan() {
-    const lines = ticketLines(image, lineCount, breaks);
-    setRows(lines.map(({ preview }) => ({ preview, quantity: 1, key: "", size: "", suggestions: [] })));
+  async function scan() {
+    if (reading) return;
     setError("");
     setReading(true);
+    setFallback(false);
     body.current.scrollTop = 0;
+    const controller = new AbortController();
+    request.current = controller;
+    try {
+      const result = await readVisionTicket(image, dishes, controller.signal);
+      if (controller.signal.aborted) return;
+      const lines = ticketLines(image, result.length, breaks);
+      setRows(result.map((row, index) => ({ ...row, preview: lines[index].preview })));
+      setReading(false);
+    } catch {
+      if (controller.signal.aborted) return;
+      setFallback(true);
+      readLocally();
+    }
+  }
+
+  function readLocally() {
+    const lines = ticketLines(image, lineCount, breaks);
+    setRows(lines.map(({ preview }) => ({ preview, quantity: "", key: "", size: "", suggestions: [] })));
     const stop = () => {
       worker.current?.terminate();
       setReading(false);
@@ -145,8 +169,8 @@ export default function ScanOrder({ file, items, onSave, onClose }) {
     </header>
     <div className="scan-body" ref={body}>
       {error && <p role="alert" className="storage-error">{error}</p>}
-      {!rows.length && ticket && <>
-        <p>Frame only the handwritten lines. Drag the corners to the first and last dishes.</p>
+      {!rows.length && ticket && !reading && <>
+        <p>Frame the handwritten dishes only. The app sends this crop to OpenAI to read the order.</p>
         <TicketFrame ticket={ticket} corners={corners} setCorners={setCorners} />
         <div className="scan-count">
           <strong>{lineCount} {lineCount === 1 ? "line" : "lines"}</strong>
@@ -154,9 +178,11 @@ export default function ScanOrder({ file, items, onSave, onClose }) {
           <button type="button" disabled={lineCount >= 30} aria-label="More lines" onClick={() => setCount(lineCount + 1)}>+</button>
         </div>
       </>}
-      {reading && <p role="status">Reading handwriting… {rows.filter(row => row.suggestions.length).length} of {lineCount} lines. The first scan downloads about 75 MB.</p>}
+      {reading && <p role="status">{fallback
+        ? `Using the on-device reader… ${rows.filter(row => row.suggestions.length).length} of ${lineCount} lines. First use downloads about 75 MB.`
+        : "Reading the whole ticket…"}</p>}
       {rows.length > 0 && !reading && <fieldset disabled={saving}>
-        <p>Check the dishes and quantities. Choose any missing sizes.</p>
+        <p>{fallback ? "On-device scan. " : ""}Check the dishes and quantities. Choose any missing sizes.</p>
         <div className="customer-fields">
           <label><span>Customer name</span><input maxLength={120} value={name} placeholder="Optional" onChange={e => setName(e.target.value)} /></label>
           <label><span>Phone number</span><input type="tel" maxLength={40} value={phone} placeholder="Optional" onChange={e => setPhone(e.target.value)} /></label>
@@ -177,7 +203,7 @@ export default function ScanOrder({ file, items, onSave, onClose }) {
       {!reading && remaining > 0 && <span>{remaining} {remaining === 1 ? "line needs" : "lines need"} a dish, quantity or size</span>}
       {rows.length ? <button type="button" disabled={!order || reading || saving} onClick={save}>
         {saving ? "Saving…" : needsSizes ? "Confirm sizes & save" : "Confirm & save"}
-      </button> : <button type="button" disabled={!ticket} onClick={scan}>Read ticket</button>}
+      </button> : <button type="button" disabled={!ticket || reading} onClick={scan}>Read ticket</button>}
     </footer>
   </section>;
 }

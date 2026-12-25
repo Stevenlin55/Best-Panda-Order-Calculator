@@ -11,6 +11,7 @@ export function scanMenu(items) {
     const names = dish.startsWith("Your ") ? choices.map((choice) => dish.replace("Your", choice)) : [dish];
     return names.map((name) => ({
       ...item,
+      code: menuNumber(item),
       name: size ? `${size} of ${name}` : name,
       dish: name,
       size,
@@ -62,7 +63,7 @@ export function matchLine(text, menu, column = "", dish = "") {
   const candidates = menu.filter((item) => item.category !== "Lunch Menu" || /^l\d+/i.test(raw))
     .map((item) => {
       const names = [item.dish, ...(aliases[item.dish] || [])];
-      const code = menuNumber(item).toLowerCase().replace(/^([a-z]+)0+(?=\d)/, "$1");
+      const code = item.code.toLowerCase().replace(/^([a-z]+)0+(?=\d)/, "$1");
       const score = isCode ? Number(code !== input.replace(/^([a-z]+)0+(?=\d)/, "$1"))
         : Math.min(...names.map((name) => {
           const target = normalize(name);
@@ -91,4 +92,37 @@ export function scannedOrder(rows, menu) {
     else items.push({ ...item, quantity: row.quantity });
   }
   return items.length ? { items, taxRate: TAX_RATE } : null;
+}
+
+export async function readVisionTicket(image, dishes, signal) {
+  const entries = Array.from(dishes.values());
+  const menu = entries.map(item => {
+    return [item.code, item.dish, item.category === "Lunch Menu" ? "(Lunch)" : ""].filter(Boolean).join(" ");
+  });
+  const canvas = document.createElement("canvas");
+  canvas.width = image.width;
+  canvas.height = image.height;
+  canvas.getContext("2d").putImageData(image, 0, 0);
+  const response = await fetch("/api/read-ticket", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ menu, image: canvas.toDataURL("image/jpeg", .92) }),
+    signal,
+  });
+  if (!response.ok) throw new Error("Vision reader unavailable");
+  const { rows } = await response.json();
+  if (!Array.isArray(rows) || !rows.length || rows.length > 30) throw new Error("Invalid ticket");
+  return rows.map(({ written, dish, quantity, size }) => {
+    const selected = Number.isInteger(dish) ? entries[dish - 1] : null;
+    const transcription = typeof written === "string" ? matchLine(written, entries) : null;
+    const exact = transcription?.key && entries.find(entry => entry.key === transcription.key &&
+      [entry.dish, ...(aliases[entry.dish] || [])].some(name => normalize(name) === normalize(written)));
+    const item = exact && selected && selected.category !== "Lunch Menu" ? exact : selected;
+    return {
+      key: item?.key || "",
+      quantity: Number.isInteger(quantity) && quantity > 0 && quantity <= 99 ? quantity : "",
+      size: item?.size && portions.includes(size) ? size : "",
+      suggestions: transcription?.suggestions || [],
+    };
+  });
 }
